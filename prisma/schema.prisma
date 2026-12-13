@@ -31,6 +31,26 @@ enum WorkMode {
   ONSITE
 }
 
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  TEMPORARY
+  INTERNSHIP
+  FREELANCE
+}
+
+enum SeniorityLevel {
+  ENTRY_LEVEL
+  ASSOCIATE
+  MID_LEVEL
+  SENIOR_LEVEL
+  LEAD
+  MANAGER
+  DIRECTOR
+  EXECUTIVE
+}
+
 model Company {
   id       String          @id @default(cuid())
   slug     String          @unique
@@ -40,13 +60,14 @@ model Company {
 }
 
 model CareerPortal {
-  id                   String               @id @default(cuid())
-  canonicalUrl         String               @unique
-  status               PortalStatus         @default(NEEDS_REVIEW)
-  companyId            String?
-  company              Company?             @relation(fields: [companyId], references: [id], onDelete: SetNull)
-  follows              PortalFollow[]
-  privatePortalEntries PrivatePortalEntry[]
+  id                    String               @id @default(cuid())
+  canonicalUrl          String               @unique
+  status                PortalStatus         @default(NEEDS_REVIEW)
+  companyId             String?
+  company               Company?             @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  follows               PortalFollow[]
+  quickSearchSelections QuickSearchPortal[]
+  privatePortalEntries  PrivatePortalEntry[]
 
   @@index([companyId])
 }
@@ -60,13 +81,26 @@ model User {
   createdAt            DateTime             @default(now())
   updatedAt            DateTime             @updatedAt
   portalFollows        PortalFollow[]
+  quickSearchPortals   QuickSearchPortal[]
   sessions             Session[]
   accounts             Account[]
   jobPreference        JobPreference?
+  resume               Resume?
   privatePortalEntries PrivatePortalEntry[]
 }
 
 model PortalFollow {
+  userId    String
+  portalId  String
+  createdAt DateTime     @default(now())
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  portal    CareerPortal @relation(fields: [portalId], references: [id], onDelete: Cascade)
+
+  @@id([userId, portalId])
+  @@index([portalId])
+}
+
+model QuickSearchPortal {
   userId    String
   portalId  String
   createdAt DateTime     @default(now())
@@ -123,15 +157,32 @@ model Verification {
 }
 
 model JobPreference {
-  userId    String     @id
-  jobTitles String[]   @default([])
-  keywords  String[]   @default([])
-  skills    String[]   @default([])
-  countries String[]   @default([])
-  cities    String[]   @default([])
-  workModes WorkMode[] @default([])
-  updatedAt DateTime   @updatedAt
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId             String           @id
+  jobTitles          String[]         @default([])
+  keywords           String[]         @default([])
+  skills             String[]         @default([])
+  countryCode        String?
+  cities             String[]         @default([])
+  workModes          WorkMode[]       @default([])
+  minExperienceYears Int?
+  maxExperienceYears Int?
+  employmentTypes    EmploymentType[] @default([])
+  seniorityLevels    SeniorityLevel[] @default([])
+  updatedAt          DateTime         @updatedAt
+  user               User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Resume {
+  userId           String   @id
+  pathname         String   @unique
+  url              String   @unique
+  originalFilename String
+  contentType      String
+  size             Int
+  etag             String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model PrivatePortalEntry {

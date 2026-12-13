@@ -7,9 +7,180 @@ import { auth } from '@/lib/auth/auth';
 import { prisma } from '@/lib/db/prisma';
 import { normalizeCareerUrl } from '@/lib/portals/normalize-career-url';
 
+type PrivatePortalMutationResult =
+  | {
+      ok: true;
+      message: string;
+    }
+  | {
+      ok: false;
+      message: string;
+    };
+
+export type QuickSearchPortalActionResult =
+  | {
+      ok: true;
+      selected: boolean;
+      selectedCount: number;
+      message: string;
+    }
+  | {
+      ok: false;
+      message: string;
+    };
+
+const MAX_QUICK_SEARCH_PORTALS = 10;
+
 function refreshPortalViews() {
   revalidatePath('/dashboard');
   revalidatePath('/portals');
+  revalidatePath('/search-jobs');
+}
+
+export async function setQuickSearchPortal(input: {
+  portalId: string;
+  selected: boolean;
+}): Promise<QuickSearchPortalActionResult> {
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
+
+  if (!session?.user.emailVerified) {
+    return {
+      ok: false,
+      message: 'Log in with a verified account to update quick search.',
+    };
+  }
+
+  const portalId = input.portalId.trim();
+
+  if (!portalId || typeof input.selected !== 'boolean') {
+    return {
+      ok: false,
+      message: 'Select a valid portal.',
+    };
+  }
+
+  try {
+    const result = await prisma.$transaction(
+      async (tx) => {
+        const portal = await tx.careerPortal.findFirst({
+          where: {
+            id: portalId,
+            OR: [
+              { companyId: { not: null } },
+              {
+                privatePortalEntries: {
+                  some: {
+                    userId: session.user.id,
+                  },
+                },
+              },
+            ],
+          },
+          select: {
+            id: true,
+          },
+        });
+
+        if (!portal) {
+          return {
+            kind: 'unavailable' as const,
+          };
+        }
+
+        if (input.selected) {
+          const existingSelection = await tx.quickSearchPortal.findUnique({
+            where: {
+              userId_portalId: {
+                userId: session.user.id,
+                portalId,
+              },
+            },
+            select: {
+              portalId: true,
+            },
+          });
+
+          if (!existingSelection) {
+            const selectedCount = await tx.quickSearchPortal.count({
+              where: {
+                userId: session.user.id,
+              },
+            });
+
+            if (selectedCount >= MAX_QUICK_SEARCH_PORTALS) {
+              return {
+                kind: 'limit' as const,
+              };
+            }
+
+            await tx.quickSearchPortal.create({
+              data: {
+                userId: session.user.id,
+                portalId,
+              },
+            });
+          }
+        } else {
+          await tx.quickSearchPortal.deleteMany({
+            where: {
+              userId: session.user.id,
+              portalId,
+            },
+          });
+        }
+
+        const selectedCount = await tx.quickSearchPortal.count({
+          where: {
+            userId: session.user.id,
+          },
+        });
+
+        return {
+          kind: 'updated' as const,
+          selectedCount,
+        };
+      },
+      {
+        isolationLevel: 'Serializable',
+      },
+    );
+
+    if (result.kind === 'unavailable') {
+      return {
+        ok: false,
+        message:
+          'This portal is not available in your library or the shared catalog.',
+      };
+    }
+
+    if (result.kind === 'limit') {
+      return {
+        ok: false,
+        message:
+          'You already have 10 default quick-search portals. Remove one before adding another.',
+      };
+    }
+
+    refreshPortalViews();
+
+    return {
+      ok: true,
+      selected: input.selected,
+      selectedCount: result.selectedCount,
+      message: input.selected
+        ? `Added to default quick search. ${result.selectedCount} of ${MAX_QUICK_SEARCH_PORTALS} selected.`
+        : 'Removed from default quick search.',
+    };
+  } catch (error) {
+    console.error('Failed to update quick-search portal:', error);
+
+    return {
+      ok: false,
+      message: 'We could not update quick search. Please try again.',
+    };
+  }
 }
 
 export async function unfollowPortal(formData: FormData) {
@@ -143,4 +314,319 @@ export async function addPrivatePortal(
         ? 'Saved to your library and followed.'
         : 'Saved to your private portal library.',
   };
+}
+
+export async function updatePrivatePortal(input: {
+  portalId: string;
+  companyName: string;
+  url: string;
+}): Promise<PrivatePortalMutationResult> {
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
+
+  if (!session?.user.emailVerified) {
+    return {
+      ok: false,
+      message: 'Log in to edit a private portal.',
+    };
+  }
+
+  const portalId = input.portalId.trim();
+  const companyName = input.companyName.trim();
+  const normalizedUrl = normalizeCareerUrl(input.url);
+
+  if (!portalId) {
+    return {
+      ok: false,
+      message: 'A portal ID is required.',
+    };
+  }
+
+  if (!companyName) {
+    return {
+      ok: false,
+      message: 'Enter a company name.',
+    };
+  }
+
+  if (companyName.length > 120) {
+    return {
+      ok: false,
+      message: 'Company name must be 120 characters or fewer.',
+    };
+  }
+
+  if (!normalizedUrl.ok) {
+    return {
+      ok: false,
+      message: normalizedUrl.error,
+    };
+  }
+
+  try {
+    const updated = await prisma.$transaction(async (tx) => {
+      const currentEntry = await tx.privatePortalEntry.findUnique({
+        where: {
+          userId_portalId: {
+            userId: session.user.id,
+            portalId,
+          },
+        },
+        select: {
+          portal: {
+            select: {
+              canonicalUrl: true,
+            },
+          },
+        },
+      });
+
+      if (!currentEntry) {
+        return false;
+      }
+
+      if (currentEntry.portal.canonicalUrl === normalizedUrl.canonicalUrl) {
+        await tx.privatePortalEntry.update({
+          where: {
+            userId_portalId: {
+              userId: session.user.id,
+              portalId,
+            },
+          },
+          data: {
+            companyName,
+          },
+        });
+
+        return true;
+      }
+
+      await tx.careerPortal.createMany({
+        data: [{ canonicalUrl: normalizedUrl.canonicalUrl }],
+        skipDuplicates: true,
+      });
+
+      const destinationPortal = await tx.careerPortal.findUniqueOrThrow({
+        where: {
+          canonicalUrl: normalizedUrl.canonicalUrl,
+        },
+        select: {
+          id: true,
+        },
+      });
+
+      const currentFollow = await tx.portalFollow.findUnique({
+        where: {
+          userId_portalId: {
+            userId: session.user.id,
+            portalId,
+          },
+        },
+        select: {
+          portalId: true,
+        },
+      });
+      const currentQuickSearchSelection =
+        await tx.quickSearchPortal.findUnique({
+          where: {
+            userId_portalId: {
+              userId: session.user.id,
+              portalId,
+            },
+          },
+          select: {
+            portalId: true,
+          },
+        });
+
+      await tx.privatePortalEntry.upsert({
+        where: {
+          userId_portalId: {
+            userId: session.user.id,
+            portalId: destinationPortal.id,
+          },
+        },
+        create: {
+          userId: session.user.id,
+          portalId: destinationPortal.id,
+          companyName,
+        },
+        update: {
+          companyName,
+        },
+      });
+
+      if (currentFollow) {
+        await tx.portalFollow.createMany({
+          data: [
+            {
+              userId: session.user.id,
+              portalId: destinationPortal.id,
+            },
+          ],
+          skipDuplicates: true,
+        });
+
+        await tx.portalFollow.delete({
+          where: {
+            userId_portalId: {
+              userId: session.user.id,
+              portalId,
+            },
+          },
+        });
+      }
+
+      if (currentQuickSearchSelection) {
+        await tx.quickSearchPortal.createMany({
+          data: [
+            {
+              userId: session.user.id,
+              portalId: destinationPortal.id,
+            },
+          ],
+          skipDuplicates: true,
+        });
+
+        await tx.quickSearchPortal.delete({
+          where: {
+            userId_portalId: {
+              userId: session.user.id,
+              portalId,
+            },
+          },
+        });
+      }
+
+      await tx.privatePortalEntry.delete({
+        where: {
+          userId_portalId: {
+            userId: session.user.id,
+            portalId,
+          },
+        },
+      });
+
+      await tx.careerPortal.deleteMany({
+        where: {
+          id: portalId,
+          companyId: null,
+          follows: {
+            none: {},
+          },
+          privatePortalEntries: {
+            none: {},
+          },
+          quickSearchSelections: {
+            none: {},
+          },
+        },
+      });
+
+      return true;
+    });
+
+    if (!updated) {
+      return {
+        ok: false,
+        message:
+          'This private portal was not found or does not belong to your account.',
+      };
+    }
+
+    refreshPortalViews();
+
+    return {
+      ok: true,
+      message: 'Private portal updated.',
+    };
+  } catch (error) {
+    console.error('Failed to update private portal:', error);
+
+    return {
+      ok: false,
+      message: 'We could not update this portal. Please try again.',
+    };
+  }
+}
+
+export async function deletePrivatePortalEntry(input: {
+  portalId: string;
+}): Promise<PrivatePortalMutationResult> {
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
+
+  if (!session?.user.emailVerified) {
+    return {
+      ok: false,
+      message: 'Log in to delete a private portal.',
+    };
+  }
+
+  const portalId = input.portalId.trim();
+
+  if (!portalId) {
+    return {
+      ok: false,
+      message: 'A portal ID is required.',
+    };
+  }
+
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const deletedEntry = await tx.privatePortalEntry.deleteMany({
+        where: {
+          userId: session.user.id,
+          portalId,
+        },
+      });
+
+      if (deletedEntry.count === 0) {
+        return {
+          deleted: false,
+        };
+      }
+
+      await tx.portalFollow.deleteMany({
+        where: {
+          userId: session.user.id,
+          portalId,
+        },
+      });
+      await tx.quickSearchPortal.deleteMany({
+        where: {
+          userId: session.user.id,
+          portalId,
+        },
+      });
+
+      return {
+        deleted: true,
+      };
+    });
+
+    if (!result.deleted) {
+      return {
+        ok: false,
+        message:
+          'This private portal was not found or does not belong to your account.',
+      };
+    }
+
+    refreshPortalViews();
+
+    return {
+      ok: true,
+      message: 'Private portal removed from your library.',
+    };
+  } catch (error) {
+    console.error('Failed to delete private portal entry:', error);
+
+    return {
+      ok: false,
+      message: 'We could not delete this portal. Please try again.',
+    };
+  }
 }

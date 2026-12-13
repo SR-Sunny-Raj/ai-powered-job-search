@@ -1,10 +1,11 @@
 import {
   Bookmark,
   Building2,
+  FileText,
   LayoutDashboard,
   Mail,
   Search,
-  Settings,
+  SlidersHorizontal,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -32,6 +33,20 @@ export const navigationItems: NavigationItem[] = [
       'Manage the company career portals included in your job search.',
   },
   {
+    title: 'Job Preferences',
+    href: '/job-preferences',
+    icon: SlidersHorizontal,
+    description:
+      'Configure the roles, skills, locations, and work modes used in your job search.',
+  },
+  {
+    title: 'Resume',
+    href: '/resume',
+    icon: FileText,
+    description:
+      'Upload and manage the private resume used for job matching.',
+  },
+  {
     title: 'Search Jobs',
     icon: Search,
     description: 'Search across your selected career portals.',
@@ -47,12 +62,6 @@ export const navigationItems: NavigationItem[] = [
     title: 'Mailing Preference',
     icon: Mail,
     description: 'Configure job alert delivery preferences.',
-    soon: true,
-  },
-  {
-    title: 'Settings',
-    icon: Settings,
-    description: 'Manage your account and workspace settings.',
     soon: true,
   },
 ];

@@ -1,14 +1,37 @@
-import { isIP } from 'node:net';
-
 type CareerUrlResult =
   | { ok: true; canonicalUrl: string }
   | { ok: false; error: string };
+
+function isIpLiteral(host: string): boolean {
+  const candidate = host.replace(/^\[|\]$/g, '');
+
+  if (candidate.includes(':')) {
+    return true;
+  }
+
+  const octets = candidate.split('.');
+
+  return (
+    octets.length === 4 &&
+    octets.every((octet) => {
+      if (!/^\d{1,3}$/.test(octet)) {
+        return false;
+      }
+
+      const value = Number(octet);
+      return value >= 0 && value <= 255;
+    })
+  );
+}
 
 export function normalizeCareerUrl(input: string): CareerUrlResult {
   const value = input.trim();
 
   if (!URL.canParse(value) || !/^https:\/\//i.test(value)) {
-    return { ok: false, error: 'Enter a full HTTPS career portal URL.' };
+    return {
+      ok: false,
+      error: 'Enter a full HTTPS career portal URL.',
+    };
   }
 
   const url = new URL(value);
@@ -21,10 +44,9 @@ export function normalizeCareerUrl(input: string): CareerUrlResult {
   }
 
   const host = url.hostname.replace(/\.$/, '');
-  const ipCandidate = host.replace(/^\[|\]$/g, '');
 
   if (
-    isIP(ipCandidate) ||
+    isIpLiteral(host) ||
     !host.includes('.') ||
     host.endsWith('.localhost') ||
     host.endsWith('.local')
@@ -36,5 +58,9 @@ export function normalizeCareerUrl(input: string): CareerUrlResult {
   }
 
   url.hostname = host;
-  return { ok: true, canonicalUrl: url.href };
+
+  return {
+    ok: true,
+    canonicalUrl: url.href,
+  };
 }

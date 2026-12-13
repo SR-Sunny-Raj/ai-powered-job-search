@@ -1,94 +1,231 @@
 import { Suspense } from 'react';
-import { headers } from 'next/headers';
-import { redirect } from 'next/navigation';
-import { auth } from '@/lib/auth/auth';
-import Link from 'next/link';
-import { ArrowRight, Building2 } from 'lucide-react';
+import { JobSearchSetupCard } from '@/components/dashboard/job-search-setup-card';
+import {
+  PreferredPortalsCard,
+  type PreferredPortalSummary,
+} from '@/components/dashboard/preferred-portals-card';
+import { RecentJobsCard } from '@/components/dashboard/recent-jobs-card';
+import { DashboardSummary } from '@/components/dashboard/dashboard-summary';
 import { prisma } from '@/lib/db/prisma';
+import { getWorkspaceViewer } from '@/lib/auth/get-workspace-viewer';
 
 export default function DashboardPage() {
   return (
-    <Suspense fallback={<DashboardSkeleton />}>
-      <PrivateDashboard />
-    </Suspense>
+    <div className="mx-auto w-full max-w-7xl">
+      <Suspense fallback={<DashboardSkeleton />}>
+        <DashboardContent />
+      </Suspense>
+    </div>
   );
 }
 
 function DashboardSkeleton() {
   return (
-    <div
-      className="h-64 animate-pulse rounded-3xl bg-muted"
-      aria-label="Loading dashboard"
-    />
+    <div aria-label="Loading dashboard" className="space-y-6">
+      <div className="h-56 animate-pulse rounded-3xl bg-muted sm:h-52" />
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)]">
+        <div className="h-80 animate-pulse rounded-2xl bg-muted" />
+        <div className="h-80 animate-pulse rounded-2xl bg-muted" />
+      </div>
+
+      <div className="h-72 animate-pulse rounded-2xl bg-muted" />
+    </div>
   );
 }
 
-async function PrivateDashboard() {
-  const session = await auth.api.getSession({ headers: await headers() });
-
-  if (!session?.user.emailVerified) {
-    redirect('/sign-in');
-  }
-
-  const followedCount = await prisma.portalFollow.count({
-    where: { userId: session.user.id },
-  });
-
+function GuestDashboard() {
   return (
-    <section
-      aria-labelledby="dashboard-summary-title"
-      className="mx-auto max-w-6xl overflow-hidden rounded-3xl bg-foreground text-white shadow-[0_22px_60px_-36px_rgba(154,52,18,0.75)]"
-    >
-      <div className="relative isolate grid gap-8 px-6 py-8 sm:px-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:px-10 lg:py-10">
-        <div
-          aria-hidden="true"
-          className="absolute -right-20 -top-28 -z-10 size-72 rounded-full bg-primary/20 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute -bottom-32 right-36 -z-10 size-64 rounded-full bg-gold/10 blur-3xl"
-        />
-        <div>
-          <div className="mb-3 flex items-center gap-2">
-            <span
-              className="size-1.5 rounded-full bg-gold"
-              aria-hidden="true"
-            />
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gold">
-              Job search overview
-            </p>
-          </div>
-          <h2
-            id="dashboard-summary-title"
-            className="max-w-2xl text-2xl font-semibold tracking-tight sm:text-3xl"
-          >
-            Preferred Job Search Overview
-          </h2>
-          <div className="mt-5 flex items-center gap-3">
-            <span className="inline-flex size-10 items-center justify-center rounded-xl bg-white/10">
-              <Building2 className="size-5 text-gold" aria-hidden="true" />
-            </span>
+    <>
+      <DashboardSummary viewer="guest" />
+
+      <section className="mt-6 overflow-hidden rounded-2xl border border-card-border/80 bg-card shadow-[0_10px_30px_-24px_rgba(15,23,42,0.45)]">
+        <div className="border-b border-divider px-6 py-6 sm:px-8">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-2xl font-semibold">{followedCount}</p>
-              <p className="text-sm text-white/65">
-                followed career {followedCount === 1 ? 'portal' : 'portals'}
+              <h2 className="font-semibold text-foreground">
+                Guest workspace active
+              </h2>
+
+              <p className="mt-1 text-sm text-muted-foreground">
+                Explore before deciding whether to create an account
               </p>
             </div>
+
+            <span className="rounded-full bg-gold/15 px-2.5 py-1 text-xs font-semibold text-mustard">
+              Session only
+            </span>
           </div>
-          <p className="mt-5 max-w-xl text-sm leading-6 text-white/65">
-            {followedCount === 0
-              ? 'Add and follow career portals to build the foundation for your focused job search.'
-              : 'Your preferred portals are ready. Job discovery will be added in a future step.'}
-          </p>
         </div>
-        <Link
-          href="/portals"
-          className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-        >
-          Manage portals
-          <ArrowRight className="size-4" aria-hidden="true" />
-        </Link>
-      </div>
-    </section>
+
+        <div className="grid gap-0 divide-y divide-divider sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          <div className="flex flex-col justify-center p-6 sm:min-h-56 sm:p-8">
+            <p className="text-base font-semibold text-foreground">
+              Explore freely
+            </p>
+
+            <p className="mt-3 max-w-sm text-sm leading-6 text-muted-foreground">
+              Browse portals and search available jobs without creating an
+              account.
+            </p>
+          </div>
+
+          <div className="flex flex-col justify-center p-6 sm:min-h-56 sm:p-8">
+            <p className="text-base font-semibold text-foreground">
+              Keep temporary work
+            </p>
+
+            <p className="mt-3 max-w-sm text-sm leading-6 text-muted-foreground">
+              Guest portals, filters, and saved jobs will remain in this browser
+              tab.
+            </p>
+          </div>
+
+          <div className="flex flex-col justify-center p-6 sm:min-h-56 sm:p-8">
+            <p className="text-base font-semibold text-foreground">
+              Save after login
+            </p>
+
+            <p className="mt-3 max-w-sm text-sm leading-6 text-muted-foreground">
+              Log in during this session to automatically move temporary work
+              into your account.
+            </p>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
+
+async function DashboardContent() {
+  const viewer = await getWorkspaceViewer();
+
+  if (viewer.kind === 'guest') {
+    return <GuestDashboard />;
+  }
+
+  const userId = viewer.user.id;
+
+  const [followedPortalCount, followedPortals, jobPreference, resume] =
+    await Promise.all([
+      prisma.portalFollow.count({
+        where: {
+          userId,
+        },
+      }),
+      prisma.portalFollow.findMany({
+        where: {
+          userId,
+        },
+        orderBy: {
+          createdAt: 'desc',
+        },
+        take: 3,
+        select: {
+          portal: {
+            select: {
+              id: true,
+              canonicalUrl: true,
+              company: {
+                select: {
+                  name: true,
+                },
+              },
+              privatePortalEntries: {
+                where: {
+                  userId,
+                },
+                take: 1,
+                select: {
+                  companyName: true,
+                },
+              },
+            },
+          },
+        },
+      }),
+      prisma.jobPreference.findUnique({
+        where: {
+          userId,
+        },
+        select: {
+          jobTitles: true,
+          keywords: true,
+          skills: true,
+          countryCode: true,
+          cities: true,
+          workModes: true,
+          minExperienceYears: true,
+          maxExperienceYears: true,
+          employmentTypes: true,
+          seniorityLevels: true,
+        },
+      }),
+      prisma.resume.findUnique({
+        where: {
+          userId,
+        },
+        select: {
+          originalFilename: true,
+        },
+      }),
+    ]);
+
+  const preferredPortals: PreferredPortalSummary[] = followedPortals.map(
+    ({ portal }) => ({
+      id: portal.id,
+      name:
+        portal.privatePortalEntries[0]?.companyName ??
+        portal.company?.name ??
+        new URL(portal.canonicalUrl).hostname,
+      url: portal.canonicalUrl,
+      hostname: new URL(portal.canonicalUrl).hostname.replace(/^www\./, ''),
+    }),
+  );
+
+  const jobPreferenceSummary =
+    jobPreference && jobPreference.jobTitles.length > 0
+      ? {
+          jobTitleCount: jobPreference.jobTitles.length,
+          skillCount: jobPreference.skills.length,
+          locationCount: jobPreference.cities.length,
+          additionalFilterCount:
+            jobPreference.keywords.length +
+            jobPreference.workModes.length +
+            jobPreference.employmentTypes.length +
+            jobPreference.seniorityLevels.length +
+            (jobPreference.minExperienceYears !== null ||
+            jobPreference.maxExperienceYears !== null
+              ? 1
+              : 0),
+        }
+      : null;
+
+  return (
+    <>
+      <DashboardSummary
+        viewer="authenticated"
+        followedPortalCount={followedPortalCount}
+      />
+
+      <section
+        aria-label="Preferred portals and recent jobs"
+        className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)]"
+      >
+        <PreferredPortalsCard
+          portals={preferredPortals}
+          totalCount={followedPortalCount}
+        />
+
+        <RecentJobsCard />
+      </section>
+
+      <section aria-label="Job search setup" className="mt-6">
+        <JobSearchSetupCard
+          jobPreferenceSummary={jobPreferenceSummary}
+          resumeSummary={resume}
+        />
+      </section>
+    </>
   );
 }

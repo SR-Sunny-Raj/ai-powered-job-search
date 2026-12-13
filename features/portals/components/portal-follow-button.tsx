@@ -1,24 +1,27 @@
 'use client';
 
 import { useFormStatus } from 'react-dom';
+import { Button } from '@/components/ui/button';
 
 export function PortalFollowButton({
   actionLabel,
   portalName,
 }: {
-  actionLabel: string;
+  actionLabel: 'Follow' | 'Unfollow';
   portalName: string;
 }) {
   const { pending } = useFormStatus();
+  const isFollowAction = actionLabel === 'Follow';
 
   return (
-    <button
+    <Button
       type="submit"
+      size="sm"
+      variant={isFollowAction ? 'primary' : 'outline'}
       disabled={pending}
       aria-label={`${actionLabel} ${portalName}`}
-      className="inline-flex h-9 items-center justify-center rounded-lg border border-border bg-white px-3 text-sm font-semibold transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
     >
       {pending ? 'Updating…' : actionLabel}
-    </button>
+    </Button>
   );
 }

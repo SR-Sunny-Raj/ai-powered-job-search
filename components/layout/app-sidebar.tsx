@@ -2,17 +2,27 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Flame, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
+import {
+  Flame,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings,
+  X,
+} from 'lucide-react';
 import { useState } from 'react';
 import { navigationItems } from './navigation';
+import { SidebarAccount } from './sidebar-account';
+import type { AppShellViewer } from './types';
 
 type AppSidebarProps = {
+  viewer: AppShellViewer;
   mobile?: boolean;
   onClose?: () => void;
   onNavigate?: () => void;
 };
 
 export function AppSidebar({
+  viewer,
   mobile = false,
   onClose,
   onNavigate,
@@ -53,10 +63,10 @@ export function AppSidebar({
                 <Flame className="size-5" aria-hidden="true" />
               </span>
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold tracking-tight">
-                  AI Powered Job Search
-                </p>
-                <p className="text-xs text-stone-400">Career workspace</p>
+                <h2 className="truncate text-base font-semibold tracking-tight">
+                  AI Powered
+                </h2>
+                <p className="text-xs text-stone-400">Job Search</p>
               </div>
             </div>
             <button
@@ -80,7 +90,7 @@ export function AppSidebar({
 
       <nav
         aria-label="Workspace"
-        className="flex-1 overflow-x-hidden overflow-y-auto px-3 py-6"
+        className="flex-1 overflow-x-hidden overflow-y-auto px-3 py-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {!collapsed && (
           <p className="mb-2 px-3 text-xs font-semibold uppercase tracking-[0.16em] text-stone-400">
@@ -146,10 +156,53 @@ export function AppSidebar({
       </nav>
 
       {!collapsed && (
-        <div className="shrink-0 border-t border-white/10 px-5 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-          <p className="text-xs leading-5 text-stone-400">
-            Build a focused search from the career portals you trust.
-          </p>
+        <div
+          className={`shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] ${
+            mobile ? 'border-t border-white/10 pt-4' : 'pt-2'
+          }`}
+        >
+          <div
+            title="Settings — Soon"
+            aria-disabled="true"
+            className="flex h-11 cursor-not-allowed items-center gap-3 rounded-xl px-3 text-stone-500"
+          >
+            <Settings className="size-5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">
+              Settings
+            </span>
+            <span className="rounded-full border border-white/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide">
+              Soon
+            </span>
+          </div>
+
+          {viewer.kind === 'authenticated' && (
+            <SidebarAccount
+              userName={viewer.userName}
+              userEmail={viewer.userEmail}
+              onNavigate={onNavigate}
+            />
+          )}
+
+          <div
+            className={`px-2 text-center text-[11px] leading-5 antialiased ${
+              viewer.kind === 'authenticated'
+                ? 'mt-4'
+                : 'mt-2 border-t border-white/10 pt-4'
+            }`}
+          >
+            <p className="text-stone-400">Crafted with 🧡 by Sunny</p>
+            <p className="mt-1 text-stone-500">
+              Reach out to me at{' '}
+              <a
+                href="https://sraj.netlify.app"
+                target="_blank"
+                rel="noreferrer"
+                className="whitespace-nowrap underline decoration-mustard underline-offset-2 transition-colors hover:text-stone-300 hover:decoration-gold"
+              >
+                sraj.netlify.app
+              </a>
+            </p>
+          </div>
         </div>
       )}
 

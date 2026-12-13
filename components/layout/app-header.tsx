@@ -3,11 +3,11 @@
 import { Menu } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { navigationItems } from './navigation';
-import { UserMenu } from './user-menu';
+import type { AppShellViewer } from './types';
+import { GuestUserMenu, UserMenu } from './user-menu';
 
 type AppHeaderProps = {
-  userName: string;
-  userEmail: string;
+  viewer: AppShellViewer;
   onMenuClick: () => void;
 };
 
@@ -21,11 +21,7 @@ function getPageDetails(pathname: string) {
   );
 }
 
-export function AppHeader({
-  userName,
-  userEmail,
-  onMenuClick,
-}: AppHeaderProps) {
+export function AppHeader({ viewer, onMenuClick }: AppHeaderProps) {
   const pathname = usePathname();
   const currentPage = getPageDetails(pathname);
 
@@ -36,20 +32,27 @@ export function AppHeader({
           type="button"
           onClick={onMenuClick}
           aria-label="Open navigation menu"
-          className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-border bg-white text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden"
+          className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-border/50 bg-white text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden"
         >
           <Menu className="size-5" aria-hidden="true" />
         </button>
+
         <div className="min-w-0">
           <h1 className="truncate text-lg font-semibold tracking-tight sm:text-xl">
             {currentPage.title}
           </h1>
+
           <p className="mt-0.5 hidden truncate text-sm text-muted-foreground md:block">
             {currentPage.description}
           </p>
         </div>
       </div>
-      <UserMenu userName={userName} userEmail={userEmail} />
+
+      {viewer.kind === 'authenticated' ? (
+        <UserMenu userName={viewer.userName} userEmail={viewer.userEmail} />
+      ) : (
+        <GuestUserMenu />
+      )}
     </header>
   );
 }

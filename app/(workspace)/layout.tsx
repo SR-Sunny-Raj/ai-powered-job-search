@@ -1,28 +1,27 @@
 import type { ReactNode } from 'react';
-import { headers } from 'next/headers';
-import { redirect } from 'next/navigation';
 import { AppShell } from '@/components/layout/app-shell';
-import { auth } from '@/lib/auth/auth';
+import type { AppShellViewer } from '@/components/layout/types';
+import { getWorkspaceViewer } from '@/lib/auth/get-workspace-viewer';
 
 export const instant = false;
 
-export default async function DashboardLayout({
+export default async function WorkspaceLayout({
   children,
 }: {
   children: ReactNode;
 }) {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const viewer = await getWorkspaceViewer();
 
-  if (!session?.user.emailVerified) {
-    redirect('/sign-in');
-  }
+  const shellViewer: AppShellViewer =
+    viewer.kind === 'guest'
+      ? {
+          kind: 'guest',
+        }
+      : {
+          kind: 'authenticated',
+          userName: viewer.user.name,
+          userEmail: viewer.user.email,
+        };
 
-  return (
-    <AppShell
-      userName={session.user.name || 'User'}
-      userEmail={session.user.email}
-    >
-      {children}
-    </AppShell>
-  );
+  return <AppShell viewer={shellViewer}>{children}</AppShell>;
 }

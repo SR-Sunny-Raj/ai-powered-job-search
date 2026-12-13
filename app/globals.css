@@ -9,31 +9,43 @@
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
+  --color-card-border: var(--card-border);
+  --color-divider: var(--divider);
   --color-input: var(--input);
+  --color-input-focus: var(--input-focus);
   --color-ring: var(--ring);
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-soft-hover: var(--primary-soft-hover);
   --color-gold: var(--gold);
   --color-mustard: var(--mustard);
   --color-destructive: var(--destructive);
   --color-sidebar: var(--sidebar);
+  --color-charcoal: var(--charcoal);
 }
 
 :root {
   --background: #ffffff;
-  --foreground: #211b18;
+  --foreground: #333333;
   --card: #ffffff;
   --muted: #f7f3ef;
   --muted-foreground: #645850;
   --border: #ded4ca;
+  --card-border: #e2e8f0;
+  --divider: #edf1f5;
   --input: #cfc2b7;
+  --input-focus: oklch(0.708 0 0);
   --ring: #c2410c;
   --primary: #c2410c;
   --primary-hover: #9a3412;
+  --primary-soft: #fb923c;
+  --primary-soft-hover: #f58220;
   --gold: #d4a72c;
   --mustard: #765600;
   --destructive: #b42318;
   --sidebar: #211b18;
+  --charcoal: #211b18;
 }
 
 @layer base {
@@ -47,10 +59,19 @@
 
   body {
     @apply min-w-0 bg-background text-foreground;
+    overflow-wrap: anywhere;
   }
 
   button,
   a {
     -webkit-tap-highlight-color: transparent;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
   }
 }

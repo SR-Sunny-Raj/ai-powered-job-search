@@ -16,7 +16,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
-export function AddPrivatePortalDialog() {
+type AddPrivatePortalDialogProps = {
+  triggerVariant?: 'primary' | 'banner';
+};
+
+export function AddPrivatePortalDialog({
+  triggerVariant = 'primary',
+}: AddPrivatePortalDialogProps) {
   const router = useRouter();
   const fieldId = useId();
   const formRef = useRef<HTMLFormElement>(null);
@@ -70,7 +76,11 @@ export function AddPrivatePortalDialog() {
 
   return (
     <>
-      <Button type="button" onClick={() => handleOpenChange(true)}>
+      <Button
+        type="button"
+        variant={triggerVariant}
+        onClick={() => handleOpenChange(true)}
+      >
         <Plus className="size-4" aria-hidden="true" />
         Add portal
       </Button>
@@ -79,22 +89,20 @@ export function AddPrivatePortalDialog() {
         <DialogContent showCloseButton={!isSaving}>
           <form ref={formRef} onSubmit={handleSubmit} aria-busy={isSaving}>
             <DialogHeader>
-              <DialogTitle className="text-xl font-semibold">
-                Add a private career portal
-              </DialogTitle>
-              <DialogDescription className="text-sm leading-6 text-muted-foreground">
+              <DialogTitle>Add a private career portal</DialogTitle>
+              <DialogDescription>
                 Add a public company careers page to your private library. It
                 will not be published to the shared catalog.
               </DialogDescription>
             </DialogHeader>
 
-            <div className="grid gap-5 py-6">
+            <div className="grid gap-5 py-5">
               <div className="grid gap-2">
                 <Label htmlFor={`${fieldId}-company-name`}>Company name</Label>
                 <Input
                   id={`${fieldId}-company-name`}
                   name="companyName"
-                  placeholder="Acme"
+                  placeholder="Enter Company Name"
                   autoComplete="organization"
                   maxLength={120}
                   disabled={isSaving}
@@ -126,7 +134,7 @@ export function AddPrivatePortalDialog() {
               {formError && (
                 <p
                   role="alert"
-                  className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-destructive"
+                  className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-destructive"
                 >
                   {formError}
                 </p>
@@ -136,12 +144,13 @@ export function AddPrivatePortalDialog() {
             <DialogFooter>
               <Button
                 type="button"
-                variant="ghost"
+                variant="cancel"
                 onClick={() => handleOpenChange(false)}
                 disabled={isSaving}
               >
                 Cancel
               </Button>
+
               <Button
                 type="submit"
                 name="intent"
@@ -151,6 +160,7 @@ export function AddPrivatePortalDialog() {
               >
                 {isSaving ? 'Saving…' : 'Save without following'}
               </Button>
+
               <Button
                 type="submit"
                 name="intent"

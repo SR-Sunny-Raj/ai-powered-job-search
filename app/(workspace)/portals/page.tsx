@@ -1,20 +1,29 @@
 import { Suspense } from 'react';
-import { headers } from 'next/headers';
-import { redirect } from 'next/navigation';
-import { auth } from '@/lib/auth/auth';
+import {
+  GuestPortals,
+  type GuestCatalogPortal,
+} from '@/features/guest-workspace/components/guest-portals';
+import { getWorkspaceViewer } from '@/lib/auth/get-workspace-viewer';
 import {
   followPortal,
   unfollowPortal,
 } from '@/features/portals/server/actions';
 import { prisma } from '@/lib/db/prisma';
 import { AddPrivatePortalDialog } from '@/features/portals/components/add-private-portal-dialog';
-import { ExternalLink } from 'lucide-react';
 import { PortalFollowButton } from '@/features/portals/components/portal-follow-button';
+import { QuickSearchStarButton } from '@/features/portals/components/quick-search-star-button';
+import { PrivatePortalActions } from '@/features/portals/components/private-portal-actions';
+import { CareerPortalLink } from '@/features/portals/components/career-portal-link';
+import {
+  getPortalCategoryTone,
+  getPortalStatusTone,
+  PortalBadge,
+} from '@/features/portals/components/portal-badge';
 
 export default function PortalsPage() {
   return (
     <Suspense fallback={<PortalsSkeleton />}>
-      <PrivatePortals />
+      <PortalsContent />
     </Suspense>
   );
 }
@@ -28,14 +37,52 @@ function PortalsSkeleton() {
   );
 }
 
-async function PrivatePortals() {
-  const session = await auth.api.getSession({ headers: await headers() });
+async function PortalsContent() {
+  const viewer = await getWorkspaceViewer();
 
-  if (!session?.user.emailVerified) {
-    redirect('/sign-in');
+  if (viewer.kind === 'guest') {
+    const catalogPortals = await prisma.careerPortal.findMany({
+      where: {
+        companyId: {
+          not: null,
+        },
+      },
+      select: {
+        id: true,
+        canonicalUrl: true,
+        status: true,
+        company: {
+          select: {
+            name: true,
+            category: true,
+          },
+        },
+      },
+    });
+
+    const guestCatalogPortals: GuestCatalogPortal[] = catalogPortals
+      .map((portal) => ({
+        id: portal.id,
+        name: portal.company?.name ?? new URL(portal.canonicalUrl).hostname,
+        url: portal.canonicalUrl,
+        category:
+          portal.company?.category.toLowerCase().replaceAll('_', ' ') ??
+          'Unclassified',
+        status: portal.status.toLowerCase().replaceAll('_', ' '),
+      }))
+      .sort(
+        (firstPortal, secondPortal) =>
+          firstPortal.name.localeCompare(secondPortal.name) ||
+          firstPortal.url.localeCompare(secondPortal.url),
+      );
+
+    return <GuestPortals catalogPortals={guestCatalogPortals} />;
   }
 
-  const userId = session.user.id;
+  return <AuthenticatedPortals userId={viewer.user.id} />;
+}
+
+async function AuthenticatedPortals({ userId }: { userId: string }) {
   const portals = await prisma.careerPortal.findMany({
     where: {
       OR: [
@@ -54,30 +101,59 @@ async function PrivatePortals() {
         select: { companyName: true },
       },
       follows: { where: { userId }, select: { userId: true } },
+      quickSearchSelections: {
+        where: { userId },
+        select: { userId: true },
+      },
     },
   });
   const rows = portals
-    .map((portal) => ({
-      id: portal.id,
-      name:
-        portal.privatePortalEntries[0]?.companyName ??
-        portal.company?.name ??
-        new URL(portal.canonicalUrl).hostname,
-      url: portal.canonicalUrl,
-      category:
-        portal.company?.category.toLowerCase().replaceAll('_', ' ') ??
-        'Unclassified',
-      status: portal.status.toLowerCase().replaceAll('_', ' '),
-      following: portal.follows.length > 0,
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name) || a.url.localeCompare(b.url));
+    .map((portal) => {
+      const privateEntry = portal.privatePortalEntries[0];
+
+      return {
+        id: portal.id,
+        name:
+          privateEntry?.companyName ??
+          portal.company?.name ??
+          new URL(portal.canonicalUrl).hostname,
+        url: portal.canonicalUrl,
+        category:
+          portal.company?.category.toLowerCase().replaceAll('_', ' ') ??
+          'Unclassified',
+        status: portal.status.toLowerCase().replaceAll('_', ' '),
+        following: portal.follows.length > 0,
+        quickSearchSelected: portal.quickSearchSelections.length > 0,
+        isPrivate: Boolean(privateEntry),
+        privateLabel:
+          privateEntry?.companyName ??
+          portal.company?.name ??
+          new URL(portal.canonicalUrl).hostname,
+      };
+    })
+    .sort((firstPortal, secondPortal) => {
+      if (
+        firstPortal.quickSearchSelected !== secondPortal.quickSearchSelected
+      ) {
+        return firstPortal.quickSearchSelected ? -1 : 1;
+      }
+
+      return (
+        firstPortal.name.localeCompare(secondPortal.name) ||
+        firstPortal.url.localeCompare(secondPortal.url)
+      );
+    });
+  const quickSearchCount = rows.filter(
+    (row) => row.quickSearchSelected,
+  ).length;
+  const quickSearchLimitReached = quickSearchCount >= 10;
 
   return (
     <div className="mx-auto w-full max-w-6xl">
       <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-sm font-semibold text-mustard">Portal library</p>
-          <h2 className="mt-1 text-2xl font-semibold tracking-tight">
+          <p className="text-sm font-semibold text-mustard">Portal Library</p>
+          <h2 className="mt-1 text-xl font-semibold tracking-tight">
             Choose where your search looks
           </h2>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
@@ -85,7 +161,13 @@ async function PrivatePortals() {
             your private library.
           </p>
         </div>
-        <AddPrivatePortalDialog />
+        <div className="flex w-full flex-col items-start gap-3 [&>button]:w-full sm:w-auto sm:items-end sm:[&>button]:w-auto">
+          <span className="whitespace-nowrap rounded-full bg-gold/15 px-3.5 py-1 text-xs font-semibold text-mustard">
+            Quick search · {quickSearchCount} of 10
+          </span>
+
+          <AddPrivatePortalDialog />
+        </div>
       </header>
 
       {[true, false].map((following) => {
@@ -95,9 +177,9 @@ async function PrivatePortals() {
         return (
           <section
             key={title}
-            className="mb-6 overflow-hidden rounded-2xl border border-border bg-card shadow-sm"
+            className="mb-6 overflow-hidden rounded-2xl border border-card-border/80 bg-card shadow-[0_10px_30px_-24px_rgba(15,23,42,0.45)]"
           >
-            <div className="flex items-center justify-between border-b border-border px-5 py-4 sm:px-6">
+            <div className="flex items-center justify-between border-b border-divider px-5 py-4 sm:px-6">
               <div>
                 <h3 className="font-semibold">{title}</h3>
                 <p className="mt-1 text-sm text-muted-foreground">
@@ -125,9 +207,16 @@ async function PrivatePortals() {
               </div>
             ) : (
               <>
-                <div className="hidden overflow-x-auto md:block">
-                  <table className="w-full text-left text-sm">
+                <div className="hidden overflow-x-auto xl:block">
+                  <table className="w-full table-fixed text-left text-sm">
                     <caption className="sr-only">{title} portals</caption>
+                    <colgroup>
+                      <col className="w-[16%]" />
+                      <col className="w-[34%]" />
+                      <col className="w-[16%]" />
+                      <col className="w-[16%]" />
+                      <col className="w-[18%]" />
+                    </colgroup>
                     <thead className="bg-muted/60 text-xs uppercase tracking-wide text-muted-foreground">
                       <tr>
                         {[
@@ -135,12 +224,14 @@ async function PrivatePortals() {
                           'Career URL',
                           'Company type',
                           'Compatibility',
-                          'Action',
+                          'Actions',
                         ].map((label) => (
                           <th
                             key={label}
                             scope="col"
-                            className="px-5 py-3 font-semibold"
+                            className={`px-5 py-3 font-semibold ${
+                              label === 'Actions' ? 'text-right' : ''
+                            }`}
                           >
                             {label}
                           </th>
@@ -151,53 +242,67 @@ async function PrivatePortals() {
                       {group.map((row) => (
                         <tr
                           key={row.id}
-                          className="border-t border-border first:border-t-0"
+                          className="border-t border-divider first:border-t-0"
                         >
                           <th scope="row" className="px-5 py-4 font-semibold">
                             {row.name}
                           </th>
                           <td className="max-w-72 px-5 py-4">
-                            <a
-                              href={row.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex max-w-full items-center gap-1.5 text-primary hover:underline"
+                            <CareerPortalLink
+                              portalName={row.name}
+                              url={row.url}
+                            />
+                          </td>
+                          <td className="px-5 py-4">
+                            <PortalBadge
+                              tone={getPortalCategoryTone(row.category)}
                             >
-                              <span className="truncate">{row.url}</span>
-                              <ExternalLink
-                                className="size-3.5 shrink-0"
-                                aria-hidden="true"
-                              />
-                            </a>
+                              {row.category}
+                            </PortalBadge>
                           </td>
                           <td className="px-5 py-4">
-                            <Badge>{row.category}</Badge>
-                          </td>
-                          <td className="px-5 py-4">
-                            <Badge
-                              tone={
-                                row.status === 'supported'
-                                  ? 'positive'
-                                  : 'neutral'
-                              }
+                            <PortalBadge
+                              tone={getPortalStatusTone(row.status)}
                             >
                               {row.status}
-                            </Badge>
+                            </PortalBadge>
                           </td>
-                          <td className="px-5 py-4">
-                            <form
-                              action={following ? unfollowPortal : followPortal}
-                            >
-                              <input
-                                type="hidden"
-                                name="portalId"
-                                value={row.id}
-                              />
-                              <PortalFollowButton
-                                actionLabel={actionLabel}
+                          <td className="whitespace-nowrap px-5 py-4">
+                            <div className="flex items-center justify-end gap-4">
+                              {row.isPrivate && (
+                                <PrivatePortalActions
+                                  portalId={row.id}
+                                  portalName={row.name}
+                                  currentLabel={row.privateLabel}
+                                  currentUrl={row.url}
+                                  spacing="wide"
+                                />
+                              )}
+
+                              <QuickSearchStarButton
+                                portalId={row.id}
                                 portalName={row.name}
+                                selected={row.quickSearchSelected}
+                                disabled={quickSearchLimitReached}
                               />
-                            </form>
+
+                              <form
+                                action={
+                                  following ? unfollowPortal : followPortal
+                                }
+                              >
+                                <input
+                                  type="hidden"
+                                  name="portalId"
+                                  value={row.id}
+                                />
+
+                                <PortalFollowButton
+                                  actionLabel={actionLabel}
+                                  portalName={row.name}
+                                />
+                              </form>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -205,41 +310,63 @@ async function PrivatePortals() {
                   </table>
                 </div>
 
-                <div className="divide-y divide-border md:hidden">
+                <div className="grid gap-3 p-4 sm:p-5 xl:hidden">
                   {group.map((row) => (
-                    <article key={row.id} className="space-y-4 p-5">
-                      <div>
-                        <h4 className="font-semibold">{row.name}</h4>
-                        <a
-                          href={row.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="mt-1 inline-flex max-w-full items-center gap-1.5 text-sm text-primary hover:underline"
-                        >
-                          <span className="truncate">{row.url}</span>
-                          <ExternalLink
-                            className="size-3.5 shrink-0"
-                            aria-hidden="true"
-                          />
-                        </a>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        <Badge>{row.category}</Badge>
-                        <Badge
-                          tone={
-                            row.status === 'supported' ? 'positive' : 'neutral'
-                          }
-                        >
-                          {row.status}
-                        </Badge>
-                      </div>
-                      <form action={following ? unfollowPortal : followPortal}>
-                        <input type="hidden" name="portalId" value={row.id} />
-                        <PortalFollowButton
-                          actionLabel={actionLabel}
+                    <article
+                      key={row.id}
+                      className="min-w-0 rounded-xl border border-card-border/80 bg-white p-5 shadow-sm sm:p-6"
+                    >
+                      <div className="min-w-0">
+                        <h4 className="text-base font-semibold leading-6">
+                          {row.name}
+                        </h4>
+                        <CareerPortalLink
                           portalName={row.name}
+                          url={row.url}
+                          className="mt-4"
                         />
-                      </form>
+                      </div>
+                      <div className="mt-4 flex flex-wrap gap-2.5">
+                        <PortalBadge
+                          tone={getPortalCategoryTone(row.category)}
+                        >
+                          {row.category}
+                        </PortalBadge>
+                        <PortalBadge tone={getPortalStatusTone(row.status)}>
+                          {row.status}
+                        </PortalBadge>
+                      </div>
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-divider pt-4">
+                        <div className="flex items-center gap-3">
+                          <QuickSearchStarButton
+                            portalId={row.id}
+                            portalName={row.name}
+                            selected={row.quickSearchSelected}
+                            disabled={quickSearchLimitReached}
+                          />
+
+                          {row.isPrivate && (
+                            <PrivatePortalActions
+                              portalId={row.id}
+                              portalName={row.name}
+                              currentLabel={row.privateLabel}
+                              currentUrl={row.url}
+                            />
+                          )}
+                        </div>
+
+                        <form
+                          action={following ? unfollowPortal : followPortal}
+                          className="ml-auto"
+                        >
+                          <input type="hidden" name="portalId" value={row.id} />
+
+                          <PortalFollowButton
+                            actionLabel={actionLabel}
+                            portalName={row.name}
+                          />
+                        </form>
+                      </div>
                     </article>
                   ))}
                 </div>
@@ -249,25 +376,5 @@ async function PrivatePortals() {
         );
       })}
     </div>
-  );
-}
-
-function Badge({
-  children,
-  tone = 'neutral',
-}: {
-  children: string;
-  tone?: 'neutral' | 'positive';
-}) {
-  return (
-    <span
-      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${
-        tone === 'positive'
-          ? 'bg-orange-50 text-primary'
-          : 'bg-muted text-muted-foreground'
-      }`}
-    >
-      {children}
-    </span>
   );
 }
