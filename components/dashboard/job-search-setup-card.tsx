@@ -68,9 +68,9 @@ export function JobSearchSetupCard({
     },
     {
       title: 'Mailing preference',
-      status: 'Coming soon',
+      status: 'Daily',
       description:
-        'Choose how often personalized job digests should reach your inbox.',
+        'New matches from supported followed portals are emailed once per day.',
       icon: Mail,
       iconContainer: 'bg-sky-50',
       iconColor: 'text-sky-600',

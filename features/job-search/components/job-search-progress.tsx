@@ -1,0 +1,259 @@
+import {
+  AlertCircle,
+  CheckCircle2,
+  Database,
+  ExternalLink,
+  LoaderCircle,
+  MapPin,
+} from 'lucide-react';
+import {
+  JobSearchRunStatus,
+  PortalSearchRunStatus,
+} from '@/app/generated/prisma/enums';
+import type { JobSearchProgressResponse } from '@/features/job-search/types';
+
+type JobSearchProgressProps = {
+  progress: JobSearchProgressResponse;
+};
+
+function formatEnumLabel(value: string) {
+  return value
+    .toLocaleLowerCase()
+    .split('_')
+    .map((part) => part.charAt(0).toLocaleUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function isTerminalStatus(status: JobSearchProgressResponse['run']['status']) {
+  return (
+    status === JobSearchRunStatus.COMPLETED ||
+    status === JobSearchRunStatus.PARTIAL ||
+    status === JobSearchRunStatus.FAILED ||
+    status === JobSearchRunStatus.CANCELLED
+  );
+}
+
+function getPortalStatusIcon(
+  status: JobSearchProgressResponse['portals'][number]['status'],
+) {
+  if (status === PortalSearchRunStatus.COMPLETED) {
+    return (
+      <CheckCircle2
+        className="size-4 text-emerald-600"
+        aria-hidden="true"
+      />
+    );
+  }
+
+  if (status === PortalSearchRunStatus.CACHED) {
+    return (
+      <Database className="size-4 text-mustard" aria-hidden="true" />
+    );
+  }
+
+  if (
+    status === PortalSearchRunStatus.FAILED ||
+    status === PortalSearchRunStatus.TIMED_OUT
+  ) {
+    return (
+      <AlertCircle className="size-4 text-destructive" aria-hidden="true" />
+    );
+  }
+
+  return (
+    <LoaderCircle
+      className={`size-4 text-mustard ${
+        status === PortalSearchRunStatus.RUNNING ? 'animate-spin' : ''
+      }`}
+      aria-hidden="true"
+    />
+  );
+}
+
+export function JobSearchProgress({
+  progress,
+}: JobSearchProgressProps) {
+  const completedPortalCount = progress.portals.filter(
+    (portal) =>
+      portal.status === PortalSearchRunStatus.COMPLETED ||
+      portal.status === PortalSearchRunStatus.CACHED,
+  ).length;
+  const terminal = isTerminalStatus(progress.run.status);
+
+  return (
+    <section
+      aria-live="polite"
+      className="mt-6 overflow-hidden rounded-2xl border border-card-border/80 bg-card shadow-[0_10px_30px_-24px_rgba(15,23,42,0.45)]"
+    >
+      <header className="flex flex-col gap-3 border-b border-divider px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div>
+          <div className="flex flex-wrap items-center gap-3">
+            <h3 className="font-semibold text-foreground">Search progress</h3>
+
+            <span className="rounded-full bg-gold/15 px-3 py-1 text-xs font-semibold text-mustard">
+              {formatEnumLabel(progress.run.status)}
+            </span>
+          </div>
+
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+            {completedPortalCount} of {progress.run.portalCount} portals
+            completed · {progress.results.length} matching jobs shown
+          </p>
+        </div>
+
+        {!terminal && (
+          <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+            <LoaderCircle
+              className="size-4 animate-spin text-mustard"
+              aria-hidden="true"
+            />
+            Searching portals
+          </div>
+        )}
+      </header>
+
+      <div className="grid gap-3 border-b border-divider p-5 sm:grid-cols-2 sm:p-6 lg:grid-cols-3">
+        {progress.portals.map((portal) => (
+          <div
+            key={portal.portalId}
+            className="min-w-0 rounded-xl border border-border/50 bg-white p-4"
+          >
+            <div className="flex items-start gap-3">
+              <span className="mt-0.5 shrink-0">
+                {getPortalStatusIcon(portal.status)}
+              </span>
+
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-foreground">
+                  {portal.name}
+                </p>
+
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {formatEnumLabel(portal.status)}
+                  {portal.status === PortalSearchRunStatus.COMPLETED ||
+                  portal.status === PortalSearchRunStatus.CACHED
+                    ? ` · ${portal.jobsFound} jobs checked`
+                    : ''}
+                </p>
+
+                {portal.errorMessage && (
+                  <p
+                    className={`mt-2 text-xs leading-5 ${
+                      portal.status === PortalSearchRunStatus.CACHED
+                        ? 'text-mustard'
+                        : 'text-destructive'
+                    }`}
+                  >
+                    {portal.errorMessage}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="p-5 sm:p-6">
+        <div className="mb-4">
+          <h3 className="font-semibold text-foreground">Matching jobs</h3>
+
+          <p className="mt-1 text-sm text-muted-foreground">
+            Results are ordered by preference-match score.
+          </p>
+        </div>
+
+        {progress.results.length > 0 ? (
+          <div className="grid gap-4 lg:grid-cols-2">
+            {progress.results.map((result) => (
+              <article
+                key={result.id}
+                className="flex min-w-0 flex-col rounded-xl border border-border/50 bg-white p-5"
+              >
+                <div className="flex min-w-0 items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <h4 className="font-semibold text-foreground">
+                      {result.title}
+                    </h4>
+
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {result.companyName}
+                      {result.department ? ` · ${result.department}` : ''}
+                    </p>
+                  </div>
+
+                  {result.matchScore !== null && (
+                    <span className="shrink-0 rounded-full bg-gold/15 px-2.5 py-1 text-xs font-semibold text-mustard">
+                      {result.matchScore}% match
+                    </span>
+                  )}
+                </div>
+
+                {result.locationText && (
+                  <p className="mt-4 flex items-start gap-2 text-sm text-muted-foreground">
+                    <MapPin
+                      className="mt-0.5 size-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>{result.locationText}</span>
+                  </p>
+                )}
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {result.workMode && (
+                    <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
+                      {formatEnumLabel(result.workMode)}
+                    </span>
+                  )}
+
+                  {result.employmentType && (
+                    <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
+                      {formatEnumLabel(result.employmentType)}
+                    </span>
+                  )}
+
+                  {result.seniorityLevel && (
+                    <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
+                      {formatEnumLabel(result.seniorityLevel)}
+                    </span>
+                  )}
+                </div>
+
+                {result.matchReasons.length > 0 && (
+                  <ul className="mt-4 space-y-1 text-xs leading-5 text-muted-foreground">
+                    {result.matchReasons.slice(0, 3).map((reason) => (
+                      <li key={reason}>• {reason}</li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className="mt-auto pt-5">
+                  <a
+                    href={result.applicationUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-transparent bg-[#333] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#242424] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  >
+                    View original job
+                    <ExternalLink className="size-4" aria-hidden="true" />
+                  </a>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-dashed border-border/50 px-6 py-10 text-center">
+            <p className="font-medium text-foreground">
+              {terminal ? 'No matching jobs found' : 'Waiting for matches'}
+            </p>
+
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              {terminal
+                ? 'Try another set of portals or adjust your job preferences.'
+                : 'Matching jobs will appear as each portal finishes.'}
+            </p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

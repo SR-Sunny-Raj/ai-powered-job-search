@@ -29,6 +29,10 @@ export function getPortalStatusTone(status: string): PortalBadgeTone {
     return 'positive';
   }
 
+  if (status === 'partial') {
+    return 'sky';
+  }
+
   if (status === 'needs review') {
     return 'attention';
   }

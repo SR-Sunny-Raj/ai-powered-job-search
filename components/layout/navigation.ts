@@ -43,14 +43,13 @@ export const navigationItems: NavigationItem[] = [
     title: 'Resume',
     href: '/resume',
     icon: FileText,
-    description:
-      'Upload and manage the private resume used for job matching.',
+    description: 'Upload and manage the private resume used for job matching.',
   },
   {
     title: 'Search Jobs',
+    href: '/search-jobs',
     icon: Search,
     description: 'Search across your selected career portals.',
-    soon: true,
   },
   {
     title: 'Saved Jobs',

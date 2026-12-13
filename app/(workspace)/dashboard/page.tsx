@@ -4,7 +4,10 @@ import {
   PreferredPortalsCard,
   type PreferredPortalSummary,
 } from '@/components/dashboard/preferred-portals-card';
-import { RecentJobsCard } from '@/components/dashboard/recent-jobs-card';
+import {
+  RecentJobsCard,
+  type RecentJobSummary,
+} from '@/components/dashboard/recent-jobs-card';
 import { DashboardSummary } from '@/components/dashboard/dashboard-summary';
 import { prisma } from '@/lib/db/prisma';
 import { getWorkspaceViewer } from '@/lib/auth/get-workspace-viewer';
@@ -106,7 +109,13 @@ async function DashboardContent() {
 
   const userId = viewer.user.id;
 
-  const [followedPortalCount, followedPortals, jobPreference, resume] =
+  const [
+    followedPortalCount,
+    followedPortals,
+    jobPreference,
+    resume,
+    recentJobMatches,
+  ] =
     await Promise.all([
       prisma.portalFollow.count({
         where: {
@@ -169,6 +178,37 @@ async function DashboardContent() {
           originalFilename: true,
         },
       }),
+      prisma.userJobMatch.findMany({
+        where: {
+          userId,
+          dismissedAt: null,
+          job: {
+            isActive: true,
+          },
+        },
+        orderBy: [
+          {
+            lastMatchedAt: 'desc',
+          },
+          {
+            matchScore: 'desc',
+          },
+        ],
+        take: 3,
+        select: {
+          jobId: true,
+          matchScore: true,
+          seenAt: true,
+          job: {
+            select: {
+              title: true,
+              companyName: true,
+              locationText: true,
+              applicationUrl: true,
+            },
+          },
+        },
+      }),
     ]);
 
   const preferredPortals: PreferredPortalSummary[] = followedPortals.map(
@@ -200,6 +240,15 @@ async function DashboardContent() {
               : 0),
         }
       : null;
+  const recentJobs: RecentJobSummary[] = recentJobMatches.map((match) => ({
+    id: match.jobId,
+    title: match.job.title,
+    companyName: match.job.companyName,
+    locationText: match.job.locationText,
+    matchScore: match.matchScore,
+    applicationUrl: match.job.applicationUrl,
+    isNew: match.seenAt === null,
+  }));
 
   return (
     <>
@@ -217,7 +266,7 @@ async function DashboardContent() {
           totalCount={followedPortalCount}
         />
 
-        <RecentJobsCard />
+        <RecentJobsCard jobs={recentJobs} />
       </section>
 
       <section aria-label="Job search setup" className="mt-6">

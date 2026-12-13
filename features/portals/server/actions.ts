@@ -3,8 +3,16 @@
 import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import {
+  PortalProvider,
+  PortalStatus,
+} from '@/app/generated/prisma/enums';
+import { probeStructuredWebPortal } from '@/features/job-search/providers/structured-web';
+import { ProviderAdapterError } from '@/features/job-search/providers/types';
 import { auth } from '@/lib/auth/auth';
 import { prisma } from '@/lib/db/prisma';
+import { detectJobProvider } from '@/lib/portals/detect-job-provider';
+import { isSearchablePortalStatus } from '@/lib/portals/is-searchable-portal-status';
 import { normalizeCareerUrl } from '@/lib/portals/normalize-career-url';
 
 type PrivatePortalMutationResult =
@@ -35,6 +43,65 @@ function refreshPortalViews() {
   revalidatePath('/dashboard');
   revalidatePath('/portals');
   revalidatePath('/search-jobs');
+}
+
+async function resolvePrivatePortalConfiguration(
+  canonicalUrl: string,
+  companyName: string,
+) {
+  const detectedProvider = detectJobProvider(canonicalUrl);
+
+  if (detectedProvider) {
+    return {
+      ...detectedProvider,
+      status: PortalStatus.SUPPORTED,
+    };
+  }
+
+  const existingPortal = await prisma.careerPortal.findUnique({
+    where: { canonicalUrl },
+    select: {
+      status: true,
+      provider: true,
+      providerKey: true,
+    },
+  });
+
+  if (
+    existingPortal &&
+    isSearchablePortalStatus(existingPortal.status) &&
+    existingPortal.provider &&
+    existingPortal.providerKey?.trim()
+  ) {
+    return null;
+  }
+
+  try {
+    const supported = await probeStructuredWebPortal({
+      careerUrl: canonicalUrl,
+      companyName,
+      signal: AbortSignal.timeout(15_000),
+    });
+
+    return supported
+      ? {
+          canonicalUrl,
+          provider: PortalProvider.STRUCTURED_WEB,
+          providerKey: canonicalUrl,
+          status: PortalStatus.PARTIAL,
+        }
+      : null;
+  } catch (error) {
+    if (error instanceof ProviderAdapterError) {
+      console.info(
+        'Structured portal probe did not find public jobs:',
+        error.code,
+      );
+      return null;
+    }
+
+    throw error;
+  }
 }
 
 export async function setQuickSearchPortal(input: {
@@ -270,19 +337,52 @@ export async function addPrivatePortal(
   }
 
   const userId = session.user.id;
-  const canonicalUrl = result.canonicalUrl;
+  const providerConfiguration =
+    await resolvePrivatePortalConfiguration(
+      result.canonicalUrl,
+      companyName,
+    );
+  const canonicalUrl =
+    providerConfiguration?.canonicalUrl ?? result.canonicalUrl;
+  let searchReady = false;
 
   try {
-    await prisma.$transaction(async (tx) => {
+    const savedPortal = await prisma.$transaction(async (tx) => {
       await tx.careerPortal.createMany({
-        data: [{ canonicalUrl }],
+        data: [
+          {
+            canonicalUrl,
+            status: providerConfiguration
+              ? providerConfiguration.status
+              : PortalStatus.NEEDS_REVIEW,
+            provider: providerConfiguration?.provider,
+            providerKey: providerConfiguration?.providerKey,
+          },
+        ],
         skipDuplicates: true,
       });
 
       const portal = await tx.careerPortal.findUniqueOrThrow({
         where: { canonicalUrl },
-        select: { id: true },
+        select: {
+          id: true,
+          companyId: true,
+          status: true,
+          provider: true,
+          providerKey: true,
+        },
       });
+
+      if (providerConfiguration && !portal.companyId) {
+        await tx.careerPortal.update({
+          where: { id: portal.id },
+          data: {
+            status: providerConfiguration.status,
+            provider: providerConfiguration.provider,
+            providerKey: providerConfiguration.providerKey,
+          },
+        });
+      }
 
       const entry = { userId, portalId: portal.id };
 
@@ -297,7 +397,16 @@ export async function addPrivatePortal(
           skipDuplicates: true,
         });
       }
+
+      return {
+        searchReady:
+          Boolean(providerConfiguration) ||
+          (isSearchablePortalStatus(portal.status) &&
+            portal.provider !== null &&
+            Boolean(portal.providerKey?.trim())),
+      };
     });
+    searchReady = savedPortal.searchReady;
   } catch (error) {
     console.error('Failed to save private portal:', error);
     return {
@@ -310,9 +419,13 @@ export async function addPrivatePortal(
   return {
     ok: true,
     message:
-      intent === 'save-and-follow'
-        ? 'Saved to your library and followed.'
-        : 'Saved to your private portal library.',
+      searchReady
+        ? intent === 'save-and-follow'
+          ? 'Saved, followed, and recognized as a searchable career portal.'
+          : 'Saved and recognized as a searchable career portal.'
+        : intent === 'save-and-follow'
+          ? 'Saved and followed. Automatic search is not available for this portal yet.'
+          : 'Saved to your library. Automatic search is not available for this portal yet.',
   };
 }
 
@@ -364,6 +477,14 @@ export async function updatePrivatePortal(input: {
     };
   }
 
+  const providerConfiguration =
+    await resolvePrivatePortalConfiguration(
+      normalizedUrl.canonicalUrl,
+      companyName,
+    );
+  const destinationUrl =
+    providerConfiguration?.canonicalUrl ?? normalizedUrl.canonicalUrl;
+
   try {
     const updated = await prisma.$transaction(async (tx) => {
       const currentEntry = await tx.privatePortalEntry.findUnique({
@@ -386,7 +507,21 @@ export async function updatePrivatePortal(input: {
         return false;
       }
 
-      if (currentEntry.portal.canonicalUrl === normalizedUrl.canonicalUrl) {
+      if (currentEntry.portal.canonicalUrl === destinationUrl) {
+        if (providerConfiguration) {
+          await tx.careerPortal.updateMany({
+            where: {
+              id: portalId,
+              companyId: null,
+            },
+            data: {
+              status: providerConfiguration.status,
+              provider: providerConfiguration.provider,
+              providerKey: providerConfiguration.providerKey,
+            },
+          });
+        }
+
         await tx.privatePortalEntry.update({
           where: {
             userId_portalId: {
@@ -403,18 +538,39 @@ export async function updatePrivatePortal(input: {
       }
 
       await tx.careerPortal.createMany({
-        data: [{ canonicalUrl: normalizedUrl.canonicalUrl }],
+        data: [
+          {
+            canonicalUrl: destinationUrl,
+            status: providerConfiguration
+              ? providerConfiguration.status
+              : PortalStatus.NEEDS_REVIEW,
+            provider: providerConfiguration?.provider,
+            providerKey: providerConfiguration?.providerKey,
+          },
+        ],
         skipDuplicates: true,
       });
 
       const destinationPortal = await tx.careerPortal.findUniqueOrThrow({
         where: {
-          canonicalUrl: normalizedUrl.canonicalUrl,
+          canonicalUrl: destinationUrl,
         },
         select: {
           id: true,
+          companyId: true,
         },
       });
+
+      if (providerConfiguration && !destinationPortal.companyId) {
+        await tx.careerPortal.update({
+          where: { id: destinationPortal.id },
+          data: {
+            status: providerConfiguration.status,
+            provider: providerConfiguration.provider,
+            providerKey: providerConfiguration.providerKey,
+          },
+        });
+      }
 
       const currentFollow = await tx.portalFollow.findUnique({
         where: {
@@ -427,8 +583,8 @@ export async function updatePrivatePortal(input: {
           portalId: true,
         },
       });
-      const currentQuickSearchSelection =
-        await tx.quickSearchPortal.findUnique({
+      const currentQuickSearchSelection = await tx.quickSearchPortal.findUnique(
+        {
           where: {
             userId_portalId: {
               userId: session.user.id,
@@ -438,7 +594,8 @@ export async function updatePrivatePortal(input: {
           select: {
             portalId: true,
           },
-        });
+        },
+      );
 
       await tx.privatePortalEntry.upsert({
         where: {
@@ -519,6 +676,12 @@ export async function updatePrivatePortal(input: {
             none: {},
           },
           quickSearchSelections: {
+            none: {},
+          },
+          jobs: {
+            none: {},
+          },
+          searchRuns: {
             none: {},
           },
         },

@@ -20,6 +20,7 @@ enum CompanyCategory {
 
 enum PortalStatus {
   NEEDS_REVIEW
+  PARTIAL
   SUPPORTED
   UNSUPPORTED
   TEMPORARILY_UNAVAILABLE
@@ -51,6 +52,40 @@ enum SeniorityLevel {
   EXECUTIVE
 }
 
+enum PortalProvider {
+  GREENHOUSE
+  LEVER
+  SMARTRECRUITERS
+  WORKDAY
+  ORACLE
+  EIGHTFOLD
+  ASHBY
+  RECRUITEE
+  WORKABLE
+  TEAMTAILOR
+  STRUCTURED_WEB
+  CUSTOM
+}
+
+enum JobSearchRunStatus {
+  CREATED
+  RUNNING
+  COMPLETED
+  PARTIAL
+  FAILED
+  CANCELLED
+}
+
+enum PortalSearchRunStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  CACHED
+  FAILED
+  TIMED_OUT
+  CANCELLED
+}
+
 model Company {
   id       String          @id @default(cuid())
   slug     String          @unique
@@ -63,13 +98,120 @@ model CareerPortal {
   id                    String               @id @default(cuid())
   canonicalUrl          String               @unique
   status                PortalStatus         @default(NEEDS_REVIEW)
+  provider              PortalProvider?
+  providerKey           String?
   companyId             String?
   company               Company?             @relation(fields: [companyId], references: [id], onDelete: SetNull)
   follows               PortalFollow[]
   quickSearchSelections QuickSearchPortal[]
   privatePortalEntries  PrivatePortalEntry[]
+  jobs                  JobPosting[]
+  searchRuns            JobSearchPortalRun[]
 
   @@index([companyId])
+  @@index([provider, status])
+}
+
+model JobPosting {
+  id                 String            @id @default(cuid())
+  portalId           String
+  sourceJobId        String
+  title              String
+  companyName        String
+  department         String?
+  descriptionText    String?
+  locationText       String?
+  countryCode        String?
+  cities             String[]          @default([])
+  workMode           WorkMode?
+  employmentType     EmploymentType?
+  seniorityLevel     SeniorityLevel?
+  minExperienceYears Int?
+  maxExperienceYears Int?
+  skills             String[]          @default([])
+  applicationUrl     String
+  publishedAt        DateTime?
+  firstSeenAt        DateTime          @default(now())
+  lastSeenAt         DateTime          @default(now())
+  closedAt           DateTime?
+  isActive           Boolean           @default(true)
+  portal             CareerPortal      @relation(fields: [portalId], references: [id], onDelete: Cascade)
+  searchResults      JobSearchResult[]
+  userMatches        UserJobMatch[]
+
+  @@unique([portalId, sourceJobId])
+  @@index([portalId, isActive])
+  @@index([publishedAt])
+  @@index([lastSeenAt])
+}
+
+model JobSearchRun {
+  id                 String               @id @default(cuid())
+  userId             String
+  status             JobSearchRunStatus   @default(CREATED)
+  preferenceSnapshot Json
+  portalCount        Int
+  resultCount        Int                  @default(0)
+  createdAt          DateTime             @default(now())
+  startedAt          DateTime?
+  completedAt        DateTime?
+  user               User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  portalRuns         JobSearchPortalRun[]
+  results            JobSearchResult[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model JobSearchPortalRun {
+  searchRunId  String
+  portalId     String
+  status       PortalSearchRunStatus @default(PENDING)
+  attemptCount Int                   @default(0)
+  jobsFound    Int                   @default(0)
+  errorCode    String?
+  errorMessage String?
+  startedAt    DateTime?
+  completedAt  DateTime?
+  searchRun    JobSearchRun          @relation(fields: [searchRunId], references: [id], onDelete: Cascade)
+  portal       CareerPortal          @relation(fields: [portalId], references: [id], onDelete: Cascade)
+
+  @@id([searchRunId, portalId])
+  @@index([portalId, status])
+  @@index([status])
+}
+
+model JobSearchResult {
+  searchRunId  String
+  jobId        String
+  matchScore   Int?
+  matchReasons Json?
+  discoveredAt DateTime     @default(now())
+  searchRun    JobSearchRun @relation(fields: [searchRunId], references: [id], onDelete: Cascade)
+  job          JobPosting   @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@id([searchRunId, jobId])
+  @@index([jobId])
+  @@index([searchRunId, matchScore])
+}
+
+model UserJobMatch {
+  userId         String
+  jobId          String
+  matchScore     Int
+  matchReasons   Json?
+  firstMatchedAt DateTime   @default(now())
+  lastMatchedAt  DateTime   @default(now())
+  seenAt         DateTime?
+  dismissedAt    DateTime?
+  emailedAt      DateTime?
+  user           User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job            JobPosting @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@id([userId, jobId])
+  @@index([userId, seenAt])
+  @@index([userId, matchScore])
+  @@index([jobId])
 }
 
 model User {
@@ -87,6 +229,8 @@ model User {
   jobPreference        JobPreference?
   resume               Resume?
   privatePortalEntries PrivatePortalEntry[]
+  jobSearchRuns        JobSearchRun[]
+  jobMatches           UserJobMatch[]
 }
 
 model PortalFollow {
