@@ -82,7 +82,7 @@ export function UserMenu({ userName, userEmail }: UserMenuProps) {
   }
 
   return (
-    <Menu.Root>
+    <Menu.Root modal={false}>
       <AccountMenuTrigger userName={userName} userEmail={userEmail} />
       <Menu.Portal>
         <Menu.Positioner
@@ -139,7 +139,7 @@ export function GuestUserMenu() {
   const userEmail = 'You@example.com';
 
   return (
-    <Menu.Root>
+    <Menu.Root modal={false}>
       <AccountMenuTrigger userName={userName} userEmail={userEmail} />
       <Menu.Portal>
         <Menu.Positioner

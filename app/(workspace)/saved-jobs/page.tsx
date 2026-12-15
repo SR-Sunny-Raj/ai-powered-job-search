@@ -7,6 +7,8 @@ import {
   ArrowRight,
   Search,
 } from 'lucide-react';
+import { JobFitAnalysis } from '@/features/job-search/components/job-fit-analysis';
+import { hasConfiguredPreferences } from '@/features/job-search/matching/has-configured-preferences';
 import { SaveJobButton } from '@/features/job-search/components/save-job-button';
 import { GuestSavedJobs } from '@/features/job-search/components/guest-saved-jobs';
 import { getWorkspaceViewer } from '@/lib/auth/get-workspace-viewer';
@@ -59,32 +61,55 @@ export default async function SavedJobsPage() {
 }
 
 async function SavedJobsContent({ userId }: { userId: string }) {
-  const savedJobs = await prisma.userSavedJob.findMany({
-    where: {
-      userId,
-    },
-    orderBy: {
-      savedAt: 'desc',
-    },
-    take: 100,
-    select: {
-      savedAt: true,
-      job: {
-        select: {
-          id: true,
-          title: true,
-          companyName: true,
-          department: true,
-          locationText: true,
-          workMode: true,
-          employmentType: true,
-          applicationUrl: true,
-          publishedAt: true,
-          isActive: true,
+  const [savedJobs, jobPreference] = await Promise.all([
+    prisma.userSavedJob.findMany({
+      where: {
+        userId,
+      },
+      orderBy: {
+        savedAt: 'desc',
+      },
+      take: 100,
+      select: {
+        savedAt: true,
+        job: {
+          select: {
+            id: true,
+            title: true,
+            companyName: true,
+            department: true,
+            locationText: true,
+            workMode: true,
+            employmentType: true,
+            applicationUrl: true,
+            publishedAt: true,
+            isActive: true,
+          },
         },
       },
-    },
-  });
+    }),
+    prisma.jobPreference.findUnique({
+      where: {
+        userId,
+      },
+      select: {
+        jobTitles: true,
+        keywords: true,
+        skills: true,
+        countryCode: true,
+        cities: true,
+        workModes: true,
+        minExperienceYears: true,
+        maxExperienceYears: true,
+        employmentTypes: true,
+        seniorityLevels: true,
+      },
+    }),
+  ]);
+
+  const canAnalyzeFit = Boolean(
+    jobPreference && hasConfiguredPreferences(jobPreference),
+  );
 
   if (savedJobs.length === 0) {
     return (
@@ -175,7 +200,11 @@ async function SavedJobsContent({ userId }: { userId: string }) {
             </div>
 
             <div className="mt-auto pt-5">
-              <p className="text-xs text-muted-foreground">
+              {canAnalyzeFit && <JobFitAnalysis jobId={job.id} />}
+
+              <p
+                className={`${canAnalyzeFit ? 'mt-4' : ''} text-xs text-muted-foreground`}
+              >
                 Saved {formatDate(savedAt)}
                 {job.publishedAt ? ` · Posted ${formatDate(job.publishedAt)}` : ''}
               </p>

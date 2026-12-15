@@ -9,6 +9,7 @@ export type PortalBadgeTone =
   | 'danger';
 
 export function getPortalCategoryTone(_category: string): PortalBadgeTone {
+  void _category;
   return 'neutral';
 }
 

@@ -4,11 +4,14 @@ import { upload } from '@vercel/blob/client';
 import {
   Download,
   FileText,
+  LoaderCircle,
   RefreshCw,
+  Sparkles,
   Trash2,
   UploadCloud,
 } from 'lucide-react';
 import {
+  useEffect,
   useRef,
   useState,
   type ChangeEvent,
@@ -31,7 +34,10 @@ import {
   isValidResumeFile,
   type ResumeSummary,
 } from '@/features/resume/resume';
-import { deleteResume } from '@/features/resume/server/actions';
+import {
+  deleteResume,
+  extractAndApplyResumePreferences,
+} from '@/features/resume/server/actions';
 
 type ResumeManagerProps = {
   userId: string;
@@ -78,9 +84,22 @@ export function ResumeManager({
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isExtracting, setIsExtracting] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
-  const isPending = isUploading || isDeleting;
+  const isPending = isUploading || isDeleting || isExtracting;
+
+  useEffect(() => {
+    if (feedback?.type !== 'success') {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setFeedback(null);
+    }, 4_000);
+
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
 
   function selectFile(file: File | undefined) {
     if (!file) {
@@ -427,7 +446,61 @@ export function ResumeManager({
             )}
           </section>
 
-          <footer className="flex justify-end border-t border-divider bg-muted/50 px-6 py-5 sm:px-8">
+          <footer className="flex flex-col gap-3 border-t border-divider bg-muted/50 px-6 py-5 sm:flex-row sm:items-center sm:justify-end sm:px-8">
+            {resume && (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full sm:w-auto"
+                disabled={isPending}
+                onClick={async () => {
+                  setIsExtracting(true);
+                  setFeedback(null);
+                  try {
+                    const result = await extractAndApplyResumePreferences();
+                    setFeedback({
+                      type: result.ok ? 'success' : 'error',
+                      message: result.message,
+                    });
+                    if (result.ok) {
+                      try {
+                        window.sessionStorage.setItem(
+                          'job-preferences-needs-refresh',
+                          '1',
+                        );
+                      } catch {
+                        // Ignore storage errors.
+                      }
+                      router.refresh();
+                    }
+                  } catch (error) {
+                    console.error('Resume extraction failed:', error);
+                    setFeedback({
+                      type: 'error',
+                      message:
+                        'We could not extract preferences from your resume.',
+                    });
+                  } finally {
+                    setIsExtracting(false);
+                  }
+                }}
+              >
+                {isExtracting ? (
+                  <>
+                    <LoaderCircle
+                      className="size-4 animate-spin"
+                      aria-hidden="true"
+                    />
+                    Extracting…
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="size-4" aria-hidden="true" />
+                    Auto-fill job preferences
+                  </>
+                )}
+              </Button>
+            )}
             <Button
               type="submit"
               className="w-full sm:w-auto"

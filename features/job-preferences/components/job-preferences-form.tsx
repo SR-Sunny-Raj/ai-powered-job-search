@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
@@ -27,7 +27,7 @@ import {
   saveJobPreferences,
   type JobPreferencesInput,
 } from '@/features/job-preferences/server/actions';
-import { hasConfiguredPreferences } from '@/features/job-search/matching/has-configured-preferences';
+import { hasSearchTextFilters } from '@/features/job-search/matching/has-configured-preferences';
 import type { LocationOption } from '@/lib/locations/types';
 
 type WorkModeValue = JobPreferencesInput['workModes'][number];
@@ -191,6 +191,19 @@ export function JobPreferencesForm({
   const [hasSaved, setHasSaved] = useState(hasSavedPreferences);
 
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (
+        window.sessionStorage.getItem('job-preferences-needs-refresh') === '1'
+      ) {
+        window.sessionStorage.removeItem('job-preferences-needs-refresh');
+        router.refresh();
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [router]);
   const [feedback, setFeedback] = useState<Feedback>(null);
 
   const isDirty = !preferencesMatch(values, savedValues);
@@ -235,10 +248,11 @@ export function JobPreferencesForm({
       return;
     }
 
-    if (!hasConfiguredPreferences(values)) {
+    if (!hasSearchTextFilters(values)) {
       setFeedback({
         type: 'error',
-        message: 'Configure at least one preference filter before saving.',
+        message:
+          'Add at least one job title, keyword, or skill before saving.',
       });
       return;
     }
@@ -533,8 +547,8 @@ export function JobPreferencesForm({
 
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-muted-foreground">
-            {!hasConfiguredPreferences(values)
-              ? 'Select at least one filter above to save your job preferences.'
+            {!hasSearchTextFilters(values)
+              ? 'Add at least one job title, keyword, or skill above to save your job preferences.'
               : isDirty
                 ? 'You have unsaved changes.'
                 : 'Your current changes are saved.'}
@@ -551,7 +565,10 @@ export function JobPreferencesForm({
               Reset changes
             </Button>
 
-            <Button type="submit" disabled={isSaving || !isDirty}>
+            <Button
+              type="submit"
+              disabled={isSaving || !isDirty || !hasSearchTextFilters(values)}
+            >
               {isSaving ? (
                 <LoaderCircle
                   className="size-4 animate-spin"

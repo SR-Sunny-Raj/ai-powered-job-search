@@ -85,6 +85,7 @@ export default async function JobPreferencesPage() {
     <JobPreferencesLayout>
       <div className="space-y-6">
         <JobPreferencesForm
+          key={JSON.stringify(initialValues)}
           initialValues={initialValues}
           hasSavedPreferences={preferences !== null}
           countryOptions={countryOptions}

@@ -7,6 +7,7 @@ import { AuthShell } from '@/components/auth/auth-shell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { checkExistingSignUpEmail } from '@/features/auth/actions';
 import { authClient } from '@/lib/auth/auth-client';
 
 export default function SignUpPage() {
@@ -50,6 +51,15 @@ export default function SignUpPage() {
     setPending(true);
 
     try {
+      const { exists } = await checkExistingSignUpEmail(trimmedEmail);
+
+      if (exists) {
+        setError(
+          'An account already exists with this email address. Please sign in instead.',
+        );
+        return;
+      }
+
       const result = await authClient.signUp.email({
         name: trimmedName,
         email: trimmedEmail,
@@ -58,7 +68,12 @@ export default function SignUpPage() {
       });
 
       if (result.error) {
-        setError(result.error.message || 'Could not create the account.');
+        const message = result.error.message || '';
+        setError(
+          message.toLowerCase().includes('already exists')
+            ? 'An account already exists with this email address. Please sign in instead.'
+            : message || 'Could not create the account.',
+        );
         return;
       }
 

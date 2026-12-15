@@ -8,7 +8,7 @@ import {
   WorkMode,
 } from '@/app/generated/prisma/enums';
 import { auth } from '@/lib/auth/auth';
-import { hasConfiguredPreferences } from '@/features/job-search/matching/match-job-to-preferences';
+import { hasSearchTextFilters } from '@/features/job-search/matching/has-configured-preferences';
 import { prisma } from '@/lib/db/prisma';
 import {
   getValidCityValues,
@@ -368,10 +368,11 @@ export async function saveJobPreferences(
     seniorityLevels: seniorityLevels.values,
   };
 
-  if (!hasConfiguredPreferences(candidatePreferences)) {
+  if (!hasSearchTextFilters(candidatePreferences)) {
     return {
       ok: false,
-      message: 'Configure at least one preference filter before saving.',
+      message:
+        'Add at least one job title, keyword, or skill before saving.',
     };
   }
 

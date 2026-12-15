@@ -1,5 +1,6 @@
+import Link from 'next/link';
 import { Suspense } from 'react';
-import { Search } from 'lucide-react';
+import { Search, Sparkles } from 'lucide-react';
 import { PortalStatus } from '@/app/generated/prisma/enums';
 import { SearchJobsPortalSelector } from '@/features/job-search/components/search-jobs-portal-selector';
 import { hasJobProviderAdapter } from '@/features/job-search/providers';
@@ -343,6 +344,22 @@ function SearchJobsLayout({
               Set your filters and choose career portals to find matching roles.
               Your filters, results, and saved jobs are available for this
               session only.
+            </p>
+            <p className="mt-3 inline-flex items-start gap-2 rounded-xl bg-gold/10 px-3.5 py-2 text-xs font-medium leading-5 text-mustard sm:items-center">
+              <Sparkles
+                className="mt-0.5 size-3.5 shrink-0 sm:mt-0"
+                aria-hidden="true"
+              />
+              <span>
+                Take advantage of AI job-fit analysis and resume auto-fill after{' '}
+                <Link
+                  href="/sign-in"
+                  className="font-semibold hover:text-foreground"
+                >
+                  signing in
+                </Link>
+                .
+              </span>
             </p>
           </>
         ) : (

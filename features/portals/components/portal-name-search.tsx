@@ -8,11 +8,13 @@ import { Input } from '@/components/ui/input';
 export function PortalNameSearch({ initialQuery }: { initialQuery: string }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [prevInitialQuery, setPrevInitialQuery] = useState(initialQuery);
   const [query, setQuery] = useState(initialQuery);
 
-  useEffect(() => {
+  if (initialQuery !== prevInitialQuery) {
+    setPrevInitialQuery(initialQuery);
     setQuery(initialQuery);
-  }, [initialQuery]);
+  }
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {

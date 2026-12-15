@@ -18,6 +18,7 @@ import {
 import type { JobSearchProgressResponse } from '@/features/job-search/types';
 import { SaveJobButton } from '@/features/job-search/components/save-job-button';
 import { GuestSaveJobButton } from '@/features/job-search/components/guest-save-job-button';
+import { JobFitAnalysis } from '@/features/job-search/components/job-fit-analysis';
 
 type JobSearchProgressProps = {
   progress: JobSearchProgressResponse;
@@ -376,6 +377,8 @@ export function JobSearchProgress({
                         ))}
                       </ul>
                     )}
+
+                    {!guestMode && <JobFitAnalysis jobId={result.id} />}
 
                     {result.publishedAt && (
                       <p
