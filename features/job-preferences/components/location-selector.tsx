@@ -160,6 +160,7 @@ export function LocationSelector({
         <div className="relative">
           <Input
             ref={countryInputRef}
+            className="text-sm!"
             id={`${fieldId}-country-search`}
             value={
               isCountryListOpen
@@ -193,7 +194,7 @@ export function LocationSelector({
                 type="button"
                 role="option"
                 aria-selected={!countryCode}
-                onMouseDown={(event) => event.preventDefault()}
+                onPointerDown={(event) => event.preventDefault()}
                 onClick={() => handleCountryChange('')}
                 className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
               >
@@ -212,7 +213,7 @@ export function LocationSelector({
                     type="button"
                     role="option"
                     aria-selected={selected}
-                    onMouseDown={(event) => event.preventDefault()}
+                    onPointerDown={(event) => event.preventDefault()}
                     onClick={() => handleCountryChange(country.value)}
                     className={`flex min-h-9 w-full cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring ${
                       selected ? 'bg-muted' : ''
@@ -246,6 +247,7 @@ export function LocationSelector({
         <div className="relative">
           <Input
             id={`${fieldId}-city-search`}
+            className="placeholder:text-sm!"
             value={citySearch}
             onChange={(event) => {
               setCitySearch(event.target.value);
@@ -292,7 +294,7 @@ export function LocationSelector({
                       type="button"
                       role="option"
                       aria-selected={selected}
-                      onMouseDown={(event) => event.preventDefault()}
+                      onPointerDown={(event) => event.preventDefault()}
                       onClick={() => toggleCity(city.value)}
                       disabled={optionDisabled}
                       className={`flex min-h-9 w-full cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 ${

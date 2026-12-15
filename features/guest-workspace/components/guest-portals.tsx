@@ -5,14 +5,19 @@ import Link from 'next/link';
 import { Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GuestAddPortalDialog } from '@/features/guest-workspace/components/guest-add-portal-dialog';
+import { GuestEditPortalDialog } from '@/features/guest-workspace/components/guest-edit-portal-dialog';
 import { useGuestWorkspace } from '@/features/guest-workspace/components/guest-workspace-provider';
-import { GUEST_PORTAL_SEARCH_LIMIT } from '@/features/guest-workspace/types';
+import {
+  GUEST_PORTAL_SEARCH_LIMIT,
+  type GuestCustomPortal,
+} from '@/features/guest-workspace/types';
 import {
   getPortalCategoryTone,
   getPortalStatusTone,
   PortalBadge,
 } from '@/features/portals/components/portal-badge';
 import { CareerPortalLink } from '@/features/portals/components/career-portal-link';
+import { PortalNameSearch } from '@/features/portals/components/portal-name-search';
 
 export type GuestCatalogPortal = {
   id: string;
@@ -24,6 +29,7 @@ export type GuestCatalogPortal = {
 
 type GuestPortalsProps = {
   catalogPortals: readonly GuestCatalogPortal[];
+  initialQuery: string;
 };
 
 type GuestPortalRow = {
@@ -34,9 +40,10 @@ type GuestPortalRow = {
   category: string;
   status: string;
   selected: boolean;
+  customPortal?: GuestCustomPortal;
 };
 
-export function GuestPortals({ catalogPortals }: GuestPortalsProps) {
+export function GuestPortals({ catalogPortals, initialQuery }: GuestPortalsProps) {
   const {
     workspace,
     isReady,
@@ -76,6 +83,7 @@ export function GuestPortals({ catalogPortals }: GuestPortalsProps) {
       category: 'Private guest portal',
       status: 'Temporary',
       selected: workspace.selectedCustomPortalIds.includes(portal.id),
+      customPortal: portal,
     }),
   );
 
@@ -85,8 +93,15 @@ export function GuestPortals({ catalogPortals }: GuestPortalsProps) {
       firstPortal.url.localeCompare(secondPortal.url),
   );
 
-  const selectedRows = rows.filter((portal) => portal.selected);
-  const availableRows = rows.filter((portal) => !portal.selected);
+  const visibleRows = initialQuery
+    ? rows.filter((portal) =>
+        portal.name
+          .toLocaleLowerCase()
+          .includes(initialQuery.toLocaleLowerCase()),
+      )
+    : rows;
+  const selectedRows = visibleRows.filter((portal) => portal.selected);
+  const availableRows = visibleRows.filter((portal) => !portal.selected);
   const selectionLimitReached =
     selectedPortalCount >= GUEST_PORTAL_SEARCH_LIMIT;
 
@@ -128,6 +143,11 @@ export function GuestPortals({ catalogPortals }: GuestPortalsProps) {
       </Button>
     );
 
+    const editAction =
+      portal.source === 'custom' && portal.customPortal ? (
+        <GuestEditPortalDialog portal={portal.customPortal} />
+      ) : null;
+
     const removeAction =
       portal.source === 'custom' ? (
         <Button
@@ -150,11 +170,15 @@ export function GuestPortals({ catalogPortals }: GuestPortalsProps) {
       >
         {split ? (
           <>
-            {removeAction}
+            <div className="flex items-center gap-2">
+              {editAction}
+              {removeAction}
+            </div>
             <div className="ml-auto">{selectionAction}</div>
           </>
         ) : (
           <>
+            {editAction}
             {removeAction}
             {selectionAction}
           </>
@@ -177,12 +201,14 @@ export function GuestPortals({ catalogPortals }: GuestPortalsProps) {
 
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
             Select shared catalog portals or add a temporary careers page for
-            this browser session.
+            this session only.
           </p>
         </div>
 
         <GuestAddPortalDialog />
       </header>
+
+      <PortalNameSearch initialQuery={initialQuery} />
 
       <section
         aria-label="Guest portal selection status"
@@ -210,8 +236,8 @@ export function GuestPortals({ catalogPortals }: GuestPortalsProps) {
         </div>
 
         <p className="mt-3 border-t border-gold/20 pt-3 text-xs leading-5 text-mustard">
-          Your custom portals and selections remain only in this browser tab
-          until you log in.
+          Your custom portals and selections stay in this session only. Log in
+          to move them into your account.
         </p>
       </section>
 
@@ -255,17 +281,19 @@ export function GuestPortals({ catalogPortals }: GuestPortalsProps) {
               </p>
             </div>
 
-            <span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold text-muted-foreground">
+            <span className="shrink-0 whitespace-nowrap rounded-full bg-muted px-3 py-1 text-xs font-semibold text-muted-foreground">
               {group.rows.length}
             </span>
           </div>
 
           {group.rows.length === 0 ? (
             <div className="px-6 py-12 text-center">
-              <p className="font-medium">{group.emptyTitle}</p>
+              <p className="font-medium">
+                {initialQuery ? 'No matching portals found.' : group.emptyTitle}
+              </p>
 
               <p className="mt-1 text-sm text-muted-foreground">
-                {group.emptyDescription}
+                {initialQuery ? 'Try another company name.' : group.emptyDescription}
               </p>
             </div>
           ) : (

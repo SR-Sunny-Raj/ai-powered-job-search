@@ -1,6 +1,11 @@
 import 'server-only';
 
-import { PortalProvider } from '@/app/generated/prisma/enums';
+import {
+  EmploymentType,
+  PortalProvider,
+  SeniorityLevel,
+  WorkMode,
+} from '@/app/generated/prisma/enums';
 import { htmlToPlainText } from '@/features/job-search/providers/html-to-plain-text';
 import {
   ProviderAdapterError,
@@ -21,6 +26,11 @@ type GreenhouseDepartment = {
   name: string;
 };
 
+type GreenhouseMetadata = {
+  name: string;
+  value: string | null;
+};
+
 type GreenhouseJob = {
   id: number;
   title: string;
@@ -32,6 +42,7 @@ type GreenhouseJob = {
     name?: string | null;
   } | null;
   departments?: GreenhouseDepartment[] | null;
+  metadata?: GreenhouseMetadata[];
 };
 
 type GreenhouseJobsResponse = {
@@ -97,6 +108,23 @@ function parseGreenhouseResponse(value: unknown): GreenhouseJobsResponse {
           };
         })
       : null;
+    const metadata = Array.isArray(job.metadata)
+      ? job.metadata.flatMap((entry) => {
+          if (!isRecord(entry) || typeof entry.name !== 'string') {
+            return [];
+          }
+
+          return [
+            {
+              name: entry.name,
+              value:
+                typeof entry.value === 'string' && entry.value.trim()
+                  ? entry.value.trim()
+                  : null,
+            },
+          ];
+        })
+      : [];
 
     return {
       id: job.id,
@@ -108,12 +136,123 @@ function parseGreenhouseResponse(value: unknown): GreenhouseJobsResponse {
       content: typeof job.content === 'string' ? job.content : null,
       location,
       departments,
+      metadata,
     };
   });
 
   return {
     jobs,
   };
+}
+
+function getMetadataValues(
+  job: GreenhouseJob,
+  namePattern: RegExp,
+) {
+  return (job.metadata ?? [])
+    .filter((entry) => namePattern.test(entry.name))
+    .map((entry) => entry.value)
+    .filter((value): value is string => Boolean(value));
+}
+
+function normalizeWorkMode(job: GreenhouseJob) {
+  const metadata = getMetadataValues(
+    job,
+    /work\s*place|work\s*location|work\s*mode|work\s*arrangement|remote/i,
+  ).join(' ');
+  const value = `${job.location?.name ?? ''} ${job.title} ${metadata}`
+    .toLocaleLowerCase()
+    .replace(/[\u2013\u2014]/g, '-');
+
+  if (/\bremote\b/.test(value)) {
+    return WorkMode.REMOTE;
+  }
+
+  if (/\bhybrid\b/.test(value)) {
+    return WorkMode.HYBRID;
+  }
+
+  if (/\bon[- ]?site\b|\bin[- ]office\b/.test(value)) {
+    return WorkMode.ONSITE;
+  }
+
+  return null;
+}
+
+function normalizeEmploymentType(job: GreenhouseJob) {
+  const metadata = getMetadataValues(
+    job,
+    /employment|job\s*type|schedule/i,
+  ).join(' ');
+  const value = `${job.title} ${metadata}`.toLocaleLowerCase();
+
+  if (/\bintern(ship)?\b/.test(value)) {
+    return EmploymentType.INTERNSHIP;
+  }
+
+  if (/\bpart[- ]time\b/.test(value)) {
+    return EmploymentType.PART_TIME;
+  }
+
+  if (/\btemporary\b|\btemp\b/.test(value)) {
+    return EmploymentType.TEMPORARY;
+  }
+
+  if (/\bcontract(or)?\b/.test(value)) {
+    return EmploymentType.CONTRACT;
+  }
+
+  if (/\bfreelance\b/.test(value)) {
+    return EmploymentType.FREELANCE;
+  }
+
+  if (/\bfull[- ]time\b|\bpermanent\b/.test(value)) {
+    return EmploymentType.FULL_TIME;
+  }
+
+  return null;
+}
+
+function normalizeSeniority(job: GreenhouseJob) {
+  const metadata = getMetadataValues(
+    job,
+    /seniority|experience|career\s*level|job\s*level/i,
+  ).join(' ');
+  const value = `${job.title} ${metadata}`.toLocaleLowerCase();
+
+  if (/\bexecutive\b|\bvice president\b|\bchief\b/.test(value)) {
+    return SeniorityLevel.EXECUTIVE;
+  }
+
+  if (/\bdirector\b/.test(value)) {
+    return SeniorityLevel.DIRECTOR;
+  }
+
+  if (/\bmanager\b/.test(value)) {
+    return SeniorityLevel.MANAGER;
+  }
+
+  if (/\blead\b|\bprincipal\b/.test(value)) {
+    return SeniorityLevel.LEAD;
+  }
+
+  if (/\bsenior\b|\bstaff\b/.test(value)) {
+    return SeniorityLevel.SENIOR_LEVEL;
+  }
+
+  if (/\bmid[- ]level\b/.test(value)) {
+    return SeniorityLevel.MID_LEVEL;
+  }
+
+  if (/\bassociate\b/.test(value)) {
+    return SeniorityLevel.ASSOCIATE;
+  }
+
+  if (/\bentry[- ]level\b|\bjunior\b|\bgraduate\b/.test(value)) {
+    return SeniorityLevel.ENTRY_LEVEL;
+  }
+
+  return null;
 }
 
 function requireValidProviderKey(providerKey: string) {
@@ -208,9 +347,9 @@ function normalizeGreenhouseJob(
     locationText,
     countryCode,
     cities: [...new Set(cities)],
-    workMode: null,
-    employmentType: null,
-    seniorityLevel: null,
+    workMode: normalizeWorkMode(job),
+    employmentType: normalizeEmploymentType(job),
+    seniorityLevel: normalizeSeniority(job),
     minExperienceYears: null,
     maxExperienceYears: null,
     skills: [],

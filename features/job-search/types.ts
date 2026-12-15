@@ -54,5 +54,6 @@ export type JobSearchProgressResponse = {
     matchScore: number | null;
     matchReasons: string[];
     discoveredAt: string;
+    isSaved: boolean;
   }>;
 };

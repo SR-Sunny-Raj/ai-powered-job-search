@@ -8,25 +8,13 @@ export type PortalBadgeTone =
   | 'warning'
   | 'danger';
 
-export function getPortalCategoryTone(category: string): PortalBadgeTone {
-  if (category === 'top product') {
-    return 'violet';
-  }
-
-  if (category === 'mid tier product') {
-    return 'sky';
-  }
-
-  if (category === 'service based') {
-    return 'mustard';
-  }
-
+export function getPortalCategoryTone(_category: string): PortalBadgeTone {
   return 'neutral';
 }
 
 export function getPortalStatusTone(status: string): PortalBadgeTone {
   if (status === 'supported') {
-    return 'positive';
+    return 'mustard';
   }
 
   if (status === 'partial') {

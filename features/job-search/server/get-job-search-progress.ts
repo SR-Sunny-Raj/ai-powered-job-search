@@ -99,6 +99,14 @@ export async function getJobSearchProgress({
               seniorityLevel: true,
               applicationUrl: true,
               publishedAt: true,
+              savedBy: {
+                where: {
+                  userId,
+                },
+                select: {
+                  userId: true,
+                },
+              },
             },
           },
         },
@@ -149,6 +157,7 @@ export async function getJobSearchProgress({
       matchScore: result.matchScore,
       matchReasons: getMatchReasons(result.matchReasons),
       discoveredAt: result.discoveredAt.toISOString(),
+      isSaved: result.job.savedBy.length > 0,
     })),
   };
 }

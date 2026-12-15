@@ -98,6 +98,7 @@ export function TagInput({
       <div className="flex items-center gap-2">
         <Input
           id={fieldId}
+          className="placeholder:text-sm!"
           value={inputValue}
           onChange={(event) => {
             setInputValue(event.target.value);

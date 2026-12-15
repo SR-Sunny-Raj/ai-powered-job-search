@@ -15,9 +15,12 @@ import {
   GUEST_CUSTOM_PORTAL_LIMIT,
   isGuestWorkspaceState,
   type GuestCustomPortal,
+  type GuestSavedJob,
   type GuestWorkspaceMutationResult,
   type GuestWorkspaceState,
 } from '@/features/guest-workspace/types';
+import type { JobPreferencesInput } from '@/features/job-preferences/server/actions';
+import type { JobSearchProgressResponse } from '@/features/job-search/types';
 import { normalizeCareerUrl } from '@/lib/portals/normalize-career-url';
 
 const GUEST_WORKSPACE_STORAGE_KEY = 'ai-job-search:guest-workspace:v1';
@@ -31,6 +34,12 @@ type AddGuestPortalInput = {
   select: boolean;
 };
 
+type UpdateGuestPortalInput = {
+  portalId: string;
+  companyName: string;
+  url: string;
+};
+
 type GuestWorkspaceContextValue = {
   workspace: GuestWorkspaceState;
   isReady: boolean;
@@ -38,9 +47,16 @@ type GuestWorkspaceContextValue = {
   selectedPortalCount: number;
   clearWorkspace: () => GuestWorkspaceMutationResult;
   addCustomPortal: (input: AddGuestPortalInput) => GuestWorkspaceMutationResult;
+  updateCustomPortal: (input: UpdateGuestPortalInput) => GuestWorkspaceMutationResult;
   removeCustomPortal: (portalId: string) => GuestWorkspaceMutationResult;
   toggleCatalogPortal: (portalId: string) => GuestWorkspaceMutationResult;
   toggleCustomPortal: (portalId: string) => GuestWorkspaceMutationResult;
+  saveGuestJob: (job: Omit<GuestSavedJob, 'savedAt'>) => GuestWorkspaceMutationResult;
+  removeGuestSavedJob: (jobId: string) => GuestWorkspaceMutationResult;
+  updateGuestSearchSession: (
+    filters: JobPreferencesInput,
+    progress: JobSearchProgressResponse | null,
+  ) => GuestWorkspaceMutationResult;
 };
 
 const GuestWorkspaceContext = createContext<GuestWorkspaceContextValue | null>(
@@ -53,6 +69,7 @@ function createEmptyWorkspace(): GuestWorkspaceState {
     customPortals: [],
     selectedCatalogPortalIds: [],
     selectedCustomPortalIds: [],
+    savedJobs: [],
   };
 }
 
@@ -313,6 +330,49 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
     [commitWorkspace, workspace],
   );
 
+  const updateCustomPortal = useCallback(
+    ({
+      portalId,
+      companyName: companyNameInput,
+      url,
+    }: UpdateGuestPortalInput): GuestWorkspaceMutationResult => {
+      const currentPortal = workspace.customPortals.find(
+        (portal) => portal.id === portalId,
+      );
+      if (!currentPortal) {
+        return { ok: false, message: 'This custom portal is no longer available.' };
+      }
+
+      const companyName = companyNameInput.trim();
+      if (!companyName) return { ok: false, message: 'Enter a company name.' };
+      if (companyName.length > 120) {
+        return { ok: false, message: 'Company name must be 120 characters or fewer.' };
+      }
+
+      const normalizedUrl = normalizeCareerUrl(url);
+      if (!normalizedUrl.ok) {
+        return { ok: false, message: normalizedUrl.error };
+      }
+
+      const duplicatePortal = workspace.customPortals.some(
+        (portal) => portal.id !== portalId && portal.url === normalizedUrl.canonicalUrl,
+      );
+      if (duplicatePortal) {
+        return { ok: false, message: 'This career URL is already in your guest workspace.' };
+      }
+
+      return commitWorkspace({
+        ...workspace,
+        customPortals: workspace.customPortals.map((portal) =>
+          portal.id === portalId
+            ? { ...portal, companyName, url: normalizedUrl.canonicalUrl }
+            : portal,
+        ),
+      });
+    },
+    [commitWorkspace, workspace],
+  );
+
   const toggleCatalogPortal = useCallback(
     (portalId: string): GuestWorkspaceMutationResult => {
       const isSelected = workspace.selectedCatalogPortalIds.includes(portalId);
@@ -386,6 +446,55 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
     [commitWorkspace, selectedPortalCount, workspace],
   );
 
+  const saveGuestJob = useCallback(
+    (job: Omit<GuestSavedJob, 'savedAt'>): GuestWorkspaceMutationResult => {
+      const savedJobs = workspace.savedJobs ?? [];
+      if (savedJobs.some((savedJob) => savedJob.id === job.id)) {
+        return { ok: true };
+      }
+
+      if (savedJobs.length >= 100) {
+        return { ok: false, message: 'This guest session can save up to 100 jobs.' };
+      }
+
+      try {
+        if (new URL(job.applicationUrl).protocol !== 'https:') {
+          return { ok: false, message: 'This job link is not valid.' };
+        }
+      } catch {
+        return { ok: false, message: 'This job link is not valid.' };
+      }
+
+      return commitWorkspace({
+        ...workspace,
+        savedJobs: [{ ...job, savedAt: new Date().toISOString() }, ...savedJobs],
+      });
+    },
+    [commitWorkspace, workspace],
+  );
+
+  const removeGuestSavedJob = useCallback(
+    (jobId: string): GuestWorkspaceMutationResult =>
+      commitWorkspace({
+        ...workspace,
+        savedJobs: (workspace.savedJobs ?? []).filter((job) => job.id !== jobId),
+      }),
+    [commitWorkspace, workspace],
+  );
+
+  const updateGuestSearchSession = useCallback(
+    (
+      filters: JobPreferencesInput,
+      progress: JobSearchProgressResponse | null,
+    ): GuestWorkspaceMutationResult =>
+      commitWorkspace({
+        ...workspace,
+        searchFilters: filters,
+        searchProgress: progress,
+      }),
+    [commitWorkspace, workspace],
+  );
+
   const clearWorkspace = useCallback(
     (): GuestWorkspaceMutationResult => commitWorkspace(createEmptyWorkspace()),
     [commitWorkspace],
@@ -398,9 +507,13 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       storageError,
       selectedPortalCount,
       addCustomPortal,
+      updateCustomPortal,
       removeCustomPortal,
       toggleCatalogPortal,
       toggleCustomPortal,
+      saveGuestJob,
+      removeGuestSavedJob,
+      updateGuestSearchSession,
       clearWorkspace,
     }),
     [
@@ -408,10 +521,14 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       clearWorkspace,
       isReady,
       removeCustomPortal,
+      removeGuestSavedJob,
+      saveGuestJob,
       selectedPortalCount,
       storageError,
+      updateGuestSearchSession,
       toggleCatalogPortal,
       toggleCustomPortal,
+      updateCustomPortal,
       workspace,
     ],
   );

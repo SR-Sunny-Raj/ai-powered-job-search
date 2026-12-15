@@ -195,11 +195,17 @@ export function matchJobToPreferences(
   const preferredCities = normalizeValues(preferences.cities);
   const jobCities = normalizeValues(job.cities);
   const normalizedLocationText = normalizeText(job.locationText ?? '');
+  const hasJobLocationData =
+    jobCities.length > 0 || Boolean(job.locationText?.trim());
+  const matchesPreferredCity = preferredCities.some(
+    (city) =>
+      jobCities.includes(city) || containsTerm(normalizedLocationText, city),
+  );
 
   if (
     preferredCities.length > 0 &&
-    jobCities.length > 0 &&
-    !preferredCities.some((city) => jobCities.includes(city))
+    hasJobLocationData &&
+    !matchesPreferredCity
   ) {
     rejectedBy.push('The job is outside the selected cities.');
   }
@@ -335,14 +341,9 @@ export function matchJobToPreferences(
 
   if (
     preferredCities.length > 0 &&
-    (jobCities.length > 0 || job.locationText)
+    hasJobLocationData
   ) {
-    const cityMatches = preferredCities.some(
-      (city) =>
-        jobCities.includes(city) || containsTerm(normalizedLocationText, city),
-    );
-
-    locationRatios.push(cityMatches ? 1 : 0);
+    locationRatios.push(matchesPreferredCity ? 1 : 0);
   }
 
   if (locationRatios.length > 0) {

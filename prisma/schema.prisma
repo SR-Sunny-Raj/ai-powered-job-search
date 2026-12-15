@@ -138,6 +138,7 @@ model JobPosting {
   portal             CareerPortal      @relation(fields: [portalId], references: [id], onDelete: Cascade)
   searchResults      JobSearchResult[]
   userMatches        UserJobMatch[]
+  savedBy            UserSavedJob[]
 
   @@unique([portalId, sourceJobId])
   @@index([portalId, isActive])
@@ -214,6 +215,18 @@ model UserJobMatch {
   @@index([jobId])
 }
 
+model UserSavedJob {
+  userId  String
+  jobId   String
+  savedAt DateTime   @default(now())
+  user    User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job     JobPosting @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@id([userId, jobId])
+  @@index([userId, savedAt])
+  @@index([jobId])
+}
+
 model User {
   id                   String               @id
   name                 String
@@ -231,6 +244,7 @@ model User {
   privatePortalEntries PrivatePortalEntry[]
   jobSearchRuns        JobSearchRun[]
   jobMatches           UserJobMatch[]
+  savedJobs            UserSavedJob[]
 }
 
 model PortalFollow {

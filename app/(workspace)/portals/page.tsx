@@ -14,16 +14,21 @@ import { PortalFollowButton } from '@/features/portals/components/portal-follow-
 import { QuickSearchStarButton } from '@/features/portals/components/quick-search-star-button';
 import { PrivatePortalActions } from '@/features/portals/components/private-portal-actions';
 import { CareerPortalLink } from '@/features/portals/components/career-portal-link';
+import { PortalNameSearch } from '@/features/portals/components/portal-name-search';
 import {
   getPortalCategoryTone,
   getPortalStatusTone,
   PortalBadge,
 } from '@/features/portals/components/portal-badge';
 
-export default function PortalsPage() {
+export default function PortalsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   return (
     <Suspense fallback={<PortalsSkeleton />}>
-      <PortalsContent />
+      <PortalsContent searchParams={searchParams} />
     </Suspense>
   );
 }
@@ -37,7 +42,13 @@ function PortalsSkeleton() {
   );
 }
 
-async function PortalsContent() {
+async function PortalsContent({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  const searchQuery = typeof params.q === 'string' ? params.q.trim() : '';
   const viewer = await getWorkspaceViewer();
 
   if (viewer.kind === 'guest') {
@@ -76,13 +87,26 @@ async function PortalsContent() {
           firstPortal.url.localeCompare(secondPortal.url),
       );
 
-    return <GuestPortals catalogPortals={guestCatalogPortals} />;
+    return (
+      <GuestPortals
+        catalogPortals={guestCatalogPortals}
+        initialQuery={searchQuery}
+      />
+    );
   }
 
-  return <AuthenticatedPortals userId={viewer.user.id} />;
+  return (
+    <AuthenticatedPortals userId={viewer.user.id} searchQuery={searchQuery} />
+  );
 }
 
-async function AuthenticatedPortals({ userId }: { userId: string }) {
+async function AuthenticatedPortals({
+  userId,
+  searchQuery,
+}: {
+  userId: string;
+  searchQuery: string;
+}) {
   const portals = await prisma.careerPortal.findMany({
     where: {
       OR: [
@@ -143,6 +167,11 @@ async function AuthenticatedPortals({ userId }: { userId: string }) {
         firstPortal.url.localeCompare(secondPortal.url)
       );
     });
+  const visibleRows = searchQuery
+    ? rows.filter((row) =>
+        row.name.toLocaleLowerCase().includes(searchQuery.toLocaleLowerCase()),
+      )
+    : rows;
   const quickSearchCount = rows.filter(
     (row) => row.quickSearchSelected,
   ).length;
@@ -170,9 +199,11 @@ async function AuthenticatedPortals({ userId }: { userId: string }) {
         </div>
       </header>
 
+      <PortalNameSearch initialQuery={searchQuery} />
+
       {[true, false].map((following) => {
         const title = following ? 'Following' : 'Not following';
-        const group = rows.filter((row) => row.following === following);
+        const group = visibleRows.filter((row) => row.following === following);
         const actionLabel = following ? 'Unfollow' : 'Follow';
         return (
           <section
@@ -188,21 +219,25 @@ async function AuthenticatedPortals({ userId }: { userId: string }) {
                     : 'Available portals you can add to your preferred sources.'}
                 </p>
               </div>
-              <span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold text-muted-foreground">
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-muted px-3 py-1 text-xs font-semibold text-muted-foreground">
                 {group.length}
               </span>
             </div>
             {group.length === 0 ? (
               <div className="px-6 py-10 text-center">
                 <p className="font-medium">
-                  {following
-                    ? 'You aren’t following any portals yet.'
-                    : 'No other portals are available.'}
+                  {searchQuery
+                    ? 'No matching portals found.'
+                    : following
+                      ? 'You aren’t following any portals yet.'
+                      : 'No other portals are available.'}
                 </p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  {following
-                    ? 'Follow a catalog portal or add a private careers page.'
-                    : 'Your private library and the shared catalog are up to date.'}
+                  {searchQuery
+                    ? 'Try another company name.'
+                    : following
+                      ? 'Follow a catalog portal or add a private careers page.'
+                      : 'Your private library and the shared catalog are up to date.'}
                 </p>
               </div>
             ) : (
@@ -239,7 +274,7 @@ async function AuthenticatedPortals({ userId }: { userId: string }) {
                       </tr>
                     </thead>
                     <tbody>
-                      {group.map((row) => (
+                    {group.map((row) => (
                         <tr
                           key={row.id}
                           className="border-t border-divider first:border-t-0"

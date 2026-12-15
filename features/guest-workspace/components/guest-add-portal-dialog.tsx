@@ -86,8 +86,8 @@ export function GuestAddPortalDialog({
               <DialogTitle>Add a temporary career portal</DialogTitle>
 
               <DialogDescription>
-                This portal will remain in this browser tab until you log in. It
-                will not be added to the shared catalog.
+                This portal will remain for this session only until you log in.
+                It will not be added to the shared catalog.
               </DialogDescription>
             </DialogHeader>
 
@@ -137,8 +137,8 @@ export function GuestAddPortalDialog({
               )}
 
               <p className="rounded-xl bg-gold/10 px-3 py-2 text-xs leading-5 text-mustard">
-                Log in during this browser session to save this portal to your
-                private library.
+                Log in during this session to save this portal to your private
+                library.
               </p>
             </div>
 

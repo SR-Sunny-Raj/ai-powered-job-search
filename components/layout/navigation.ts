@@ -53,9 +53,9 @@ export const navigationItems: NavigationItem[] = [
   },
   {
     title: 'Saved Jobs',
+    href: '/saved-jobs',
     icon: Bookmark,
-    description: 'Review opportunities you have saved.',
-    soon: true,
+    description: 'Review and manage the job opportunities you saved.',
   },
   {
     title: 'Mailing Preference',

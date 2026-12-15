@@ -6,11 +6,22 @@ import { isSearchablePortalStatus } from '@/lib/portals/is-searchable-portal-sta
 import { getJobSearchProgress } from '@/features/job-search/server/get-job-search-progress';
 import type { SearchPortalOption } from '@/features/job-search/types';
 import { getWorkspaceViewer } from '@/lib/auth/get-workspace-viewer';
+import type { WorkspaceViewer } from '@/lib/auth/get-workspace-viewer';
 import { prisma } from '@/lib/db/prisma';
+import { getCountryOptions } from '@/lib/locations/server';
+import type { JobPreferencesInput } from '@/features/job-preferences/server/actions';
 
-export default function SearchJobsPage() {
+const emptyFilters: JobPreferencesInput = {
+  jobTitles: [], keywords: [], skills: [], countryCode: null, cities: [],
+  workModes: [], minExperienceYears: null, maxExperienceYears: null,
+  employmentTypes: [], seniorityLevels: [],
+};
+
+export default async function SearchJobsPage() {
+  const viewer = await getWorkspaceViewer();
+
   return (
-    <SearchJobsLayout>
+    <SearchJobsLayout isGuest={viewer.kind === 'guest'}>
       <Suspense
         fallback={
           <div
@@ -19,15 +30,17 @@ export default function SearchJobsPage() {
           />
         }
       >
-        <SearchJobsPortalOptions />
+        <SearchJobsPortalOptions viewer={viewer} />
       </Suspense>
     </SearchJobsLayout>
   );
 }
 
-async function SearchJobsPortalOptions() {
-  const viewer = await getWorkspaceViewer();
-
+async function SearchJobsPortalOptions({
+  viewer,
+}: {
+  viewer: WorkspaceViewer;
+}) {
   if (viewer.kind === 'guest') {
     const catalogPortals = await prisma.careerPortal.findMany({
       where: {
@@ -93,13 +106,16 @@ async function SearchJobsPortalOptions() {
         viewer="guest"
         portals={portals}
         initialProgress={null}
+        initialFilters={emptyFilters}
+        jobPreferences={null}
+        countryOptions={getCountryOptions()}
       />
     );
   }
 
   const userId = viewer.user.id;
 
-  const [databasePortals, initialProgress] = await Promise.all([
+  const [databasePortals, initialProgress, savedPreferences] = await Promise.all([
     prisma.careerPortal.findMany({
       where: {
         OR: [
@@ -158,7 +174,23 @@ async function SearchJobsPortalOptions() {
       },
     }),
     getJobSearchProgress({ userId }),
+    prisma.jobPreference.findUnique({ where: { userId } }),
   ]);
+
+  const jobPreferences: JobPreferencesInput | null = savedPreferences
+    ? {
+        jobTitles: savedPreferences.jobTitles,
+        keywords: savedPreferences.keywords,
+        skills: savedPreferences.skills,
+        countryCode: savedPreferences.countryCode,
+        cities: savedPreferences.cities,
+        workModes: savedPreferences.workModes,
+        minExperienceYears: savedPreferences.minExperienceYears,
+        maxExperienceYears: savedPreferences.maxExperienceYears,
+        employmentTypes: savedPreferences.employmentTypes,
+        seniorityLevels: savedPreferences.seniorityLevels,
+      }
+    : emptyFilters;
 
   const starredPortalIds = new Set(
     databasePortals
@@ -235,24 +267,53 @@ async function SearchJobsPortalOptions() {
       viewer="authenticated"
       portals={portals}
       initialProgress={initialProgress}
+      initialFilters={emptyFilters}
+      jobPreferences={jobPreferences}
+      countryOptions={getCountryOptions()}
     />
   );
 }
 
-function SearchJobsLayout({ children }: { children: React.ReactNode }) {
+function SearchJobsLayout({
+  children,
+  isGuest,
+}: {
+  children: React.ReactNode;
+  isGuest: boolean;
+}) {
   return (
     <div className="mx-auto w-full max-w-6xl">
       <header className="mb-8">
         <p className="text-sm font-semibold text-mustard">Search Jobs</p>
 
-        <h2 className="mt-1 text-xl font-semibold tracking-tight">
-          Choose portals for this search
-        </h2>
-
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-          Select the career portals you want to search now. Selecting a portal
-          does not automatically follow it or add it to background monitoring.
-        </p>
+        {isGuest ? (
+          <>
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-xl font-semibold tracking-tight">
+                Discover your next role
+              </h2>
+              <span className="rounded-full bg-gold/15 px-2.5 py-1 text-xs font-semibold text-mustard">
+                Session only
+              </span>
+            </div>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+              Set your filters and choose career portals to find matching roles.
+              Your filters, results, and saved jobs are available for this
+              session only.
+            </p>
+          </>
+        ) : (
+          <>
+            <h2 className="mt-1 text-xl font-semibold tracking-tight">
+              Find jobs that fit your search
+            </h2>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+              Set your job filters and choose the career portals to search. You
+              can also load your saved preferences; selecting a portal does not
+              follow it or add it to background monitoring.
+            </p>
+          </>
+        )}
       </header>
 
       {children}

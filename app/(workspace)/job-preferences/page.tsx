@@ -156,31 +156,31 @@ function GuestPreferenceGate() {
   return (
     <section className="overflow-hidden rounded-2xl border border-card-border/80 bg-card shadow-[0_10px_30px_-24px_rgba(15,23,42,0.45)]">
       <div className="p-6 sm:p-8">
-        <div className="flex size-11 items-center justify-center rounded-xl bg-gold/15 text-mustard">
+        <div className="mx-auto flex size-11 items-center justify-center rounded-xl bg-gold/15 text-mustard sm:mx-0">
           <LockKeyhole className="size-5" aria-hidden="true" />
         </div>
 
-        <h3 className="mt-5 text-lg font-semibold text-foreground">
+        <h3 className="mt-5 text-center text-lg font-semibold text-foreground sm:text-left">
           Log in to save job preferences
         </h3>
 
-        <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
+        <p className="mt-2 max-w-xl text-center text-sm leading-6 text-muted-foreground sm:text-left">
           Job preferences are connected to your account so they can be reused
           for job searches, AI-assisted matching, and personalized email
           digests.
         </p>
 
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+        <div className="mt-6 flex flex-col items-center gap-3 sm:flex-row sm:items-start">
           <Link
             href="/sign-in"
-            className="inline-flex h-10 items-center justify-center rounded-xl bg-[#333] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#242424] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="inline-flex h-10 w-full items-center justify-center rounded-xl bg-[#333] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#242424] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:w-auto"
           >
             Log in
           </Link>
 
           <Link
             href="/sign-up"
-            className="inline-flex h-10 items-center justify-center rounded-xl border border-border/50 bg-white px-4 text-sm font-semibold text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="inline-flex h-10 w-full items-center justify-center rounded-xl border border-border/50 bg-white px-4 text-sm font-semibold text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:w-auto"
           >
             Create account
           </Link>

@@ -91,16 +91,16 @@ export function JobSearchSetupCard({
 
   return (
     <article className="overflow-hidden rounded-2xl border border-card-border/80 bg-card shadow-[0_10px_30px_-24px_rgba(15,23,42,0.45)]">
-      <header className="flex items-start justify-between gap-4 border-b border-divider px-5 py-5 sm:px-6">
-        <div>
-          <h2 className="font-semibold text-foreground">Job search setup</h2>
+      <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 border-b border-divider px-5 py-5 sm:px-6">
+        <h2 className="row-start-1 font-semibold text-foreground">
+          Job search setup
+        </h2>
 
-          <p className="mt-1 text-sm text-muted-foreground">
-            Configuration that will power matching and personalized digests
-          </p>
-        </div>
+        <p className="row-start-2 col-span-2 mt-1 max-w-[284px] text-sm text-muted-foreground sm:max-w-none">
+          Configuration that will power matching and personalized digests
+        </p>
 
-        <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
+        <span className="col-start-2 row-start-1 shrink-0 justify-self-end rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
           Workspace setup
         </span>
       </header>

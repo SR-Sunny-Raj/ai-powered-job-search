@@ -297,18 +297,16 @@ export function JobPreferencesForm({
       aria-busy={isSaving}
       className="overflow-hidden rounded-2xl border border-card-border/80 bg-card shadow-[0_10px_30px_-24px_rgba(15,23,42,0.45)]"
     >
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-divider px-6 py-5 sm:px-8">
-        <div>
-          <h3 className="font-semibold text-foreground">Search profile</h3>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 border-b border-divider px-6 py-5 sm:px-8">
+        <h3 className="row-start-1 font-semibold text-foreground">Search profile</h3>
 
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            These preferences will power job searches and future personalized
-            matching.
-          </p>
-        </div>
+        <p className="row-start-2 col-span-2 mt-1 text-sm leading-6 text-muted-foreground sm:col-span-1">
+          These preferences will power job searches and future personalized
+          matching.
+        </p>
 
         <span
-          className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+          className={`col-start-2 row-start-1 justify-self-end rounded-full px-2.5 py-1 text-xs font-semibold ${
             hasSaved
               ? 'bg-emerald-50 text-emerald-600'
               : 'bg-gold/15 text-mustard'

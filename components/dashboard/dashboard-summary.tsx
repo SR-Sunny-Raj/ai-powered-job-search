@@ -58,7 +58,7 @@ export function DashboardSummary(props: DashboardSummaryProps) {
 
           <p className="mt-3 max-w-xl text-sm leading-6 text-white/65">
             {isGuest
-              ? 'Browse the workspace as a guest. Temporary portals, filters, and saved jobs will stay in this browser session until you log in.'
+              ? 'Browse the workspace as a guest. Temporary portals, filters, and saved jobs stay in this session only until you log in.'
               : hasFollowedPortals
                 ? `You are following ${followedPortalCount} career ${portalLabel}. Review your preferred companies and keep your search setup current.`
                 : 'Choose the career portals you want to monitor and start building your personalized job search workspace.'}

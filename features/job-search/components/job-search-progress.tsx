@@ -6,14 +6,18 @@ import {
   LoaderCircle,
   MapPin,
 } from 'lucide-react';
+import Link from 'next/link';
 import {
   JobSearchRunStatus,
   PortalSearchRunStatus,
 } from '@/app/generated/prisma/enums';
 import type { JobSearchProgressResponse } from '@/features/job-search/types';
+import { SaveJobButton } from '@/features/job-search/components/save-job-button';
+import { GuestSaveJobButton } from '@/features/job-search/components/guest-save-job-button';
 
 type JobSearchProgressProps = {
   progress: JobSearchProgressResponse;
+  guestMode?: boolean;
 };
 
 function formatEnumLabel(value: string) {
@@ -72,6 +76,7 @@ function getPortalStatusIcon(
 
 export function JobSearchProgress({
   progress,
+  guestMode = false,
 }: JobSearchProgressProps) {
   const completedPortalCount = progress.portals.filter(
     (portal) =>
@@ -85,31 +90,41 @@ export function JobSearchProgress({
       aria-live="polite"
       className="mt-6 overflow-hidden rounded-2xl border border-card-border/80 bg-card shadow-[0_10px_30px_-24px_rgba(15,23,42,0.45)]"
     >
-      <header className="flex flex-col gap-3 border-b border-divider px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h3 className="font-semibold text-foreground">Search progress</h3>
-
-            <span className="rounded-full bg-gold/15 px-3 py-1 text-xs font-semibold text-mustard">
-              {formatEnumLabel(progress.run.status)}
-            </span>
-          </div>
+      <header className="flex items-start justify-between gap-3 border-b border-divider px-5 py-5 sm:items-center sm:px-6">
+        <div className="min-w-0">
+          <h3 className="font-semibold text-foreground">Search progress</h3>
 
           <p className="mt-1 text-sm leading-6 text-muted-foreground">
             {completedPortalCount} of {progress.run.portalCount} portals
             completed · {progress.results.length} matching jobs shown
           </p>
+          {guestMode && (
+            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-mustard">
+              <p>Your saved jobs stay in this session only.</p>
+              <Link
+                className="font-semibold text-mustard transition-colors hover:text-foreground focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                href="/sign-in"
+              >
+                Log in to save permanently
+              </Link>
+            </div>
+          )}
         </div>
 
-        {!terminal && (
-          <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-            <LoaderCircle
-              className="size-4 animate-spin text-mustard"
-              aria-hidden="true"
-            />
-            Searching portals
-          </div>
-        )}
+        <div className="flex shrink-0 flex-col items-end gap-2">
+          <span className="rounded-full bg-gold/15 px-3 py-1 text-xs font-semibold text-mustard">
+            {formatEnumLabel(progress.run.status)}
+          </span>
+          {!terminal && (
+            <div className="flex items-center gap-2 text-right text-xs font-medium text-muted-foreground sm:text-sm">
+              <LoaderCircle
+                className="size-4 animate-spin text-mustard"
+                aria-hidden="true"
+              />
+              Searching portals
+            </div>
+          )}
+        </div>
       </header>
 
       <div className="grid gap-3 border-b border-divider p-5 sm:grid-cols-2 sm:p-6 lg:grid-cols-3">
@@ -123,12 +138,14 @@ export function JobSearchProgress({
                 {getPortalStatusIcon(portal.status)}
               </span>
 
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-foreground">
                   {portal.name}
                 </p>
 
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p
+                  className="mt-1 text-xs text-muted-foreground"
+                >
                   {formatEnumLabel(portal.status)}
                   {portal.status === PortalSearchRunStatus.COMPLETED ||
                   portal.status === PortalSearchRunStatus.CACHED
@@ -163,19 +180,19 @@ export function JobSearchProgress({
         </div>
 
         {progress.results.length > 0 ? (
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-2">
             {progress.results.map((result) => (
               <article
                 key={result.id}
                 className="flex min-w-0 flex-col rounded-xl border border-border/50 bg-white p-5"
               >
                 <div className="flex min-w-0 items-start justify-between gap-4">
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <h4 className="font-semibold text-foreground">
                       {result.title}
                     </h4>
 
-                    <p className="mt-1 text-sm text-muted-foreground">
+                    <p className="mt-1 hidden text-sm text-muted-foreground lg:block">
                       {result.companyName}
                       {result.department ? ` · ${result.department}` : ''}
                     </p>
@@ -188,17 +205,22 @@ export function JobSearchProgress({
                   )}
                 </div>
 
+                <p className="mt-1 w-full text-sm text-muted-foreground lg:hidden">
+                  {result.companyName}
+                  {result.department ? ` · ${result.department}` : ''}
+                </p>
+
                 {result.locationText && (
                   <p className="mt-4 flex items-start gap-2 text-sm text-muted-foreground">
                     <MapPin
                       className="mt-0.5 size-4 shrink-0"
                       aria-hidden="true"
                     />
-                    <span>{result.locationText}</span>
+                    <span className="break-words">{result.locationText}</span>
                   </p>
                 )}
 
-                <div className="mt-4 flex flex-wrap gap-2">
+                <div className="mt-3 flex flex-wrap gap-2">
                   {result.workMode && (
                     <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
                       {formatEnumLabel(result.workMode)}
@@ -218,24 +240,40 @@ export function JobSearchProgress({
                   )}
                 </div>
 
-                {result.matchReasons.length > 0 && (
-                  <ul className="mt-4 space-y-1 text-xs leading-5 text-muted-foreground">
+                <div className="mt-auto pt-5">
+                  {result.matchReasons.length > 0 && (
+                  <ul className="space-y-1 text-xs leading-5 text-muted-foreground">
                     {result.matchReasons.slice(0, 3).map((reason) => (
                       <li key={reason}>• {reason}</li>
                     ))}
                   </ul>
                 )}
 
-                <div className="mt-auto pt-5">
-                  <a
-                    href={result.applicationUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-transparent bg-[#333] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#242424] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                  >
-                    View original job
-                    <ExternalLink className="size-4" aria-hidden="true" />
-                  </a>
+                  {result.publishedAt && (
+                    <p className={`${result.matchReasons.length > 0 ? 'mt-5' : ''} text-xs text-muted-foreground`}>
+                      Posted {formatDate(result.publishedAt)}
+                    </p>
+                  )}
+
+                  <div className={`flex items-center justify-between gap-4 sm:justify-start md:justify-between lg:justify-start ${result.publishedAt ? 'mt-3' : result.matchReasons.length > 0 ? 'mt-5' : ''}`}>
+                    <a
+                      href={result.applicationUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-transparent bg-[#333] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#242424] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      View original job
+                      <ExternalLink className="size-4" aria-hidden="true" />
+                    </a>
+                    {guestMode ? (
+                      <GuestSaveJobButton job={result} />
+                    ) : (
+                      <SaveJobButton
+                        jobId={result.id}
+                        initiallySaved={result.isSaved}
+                      />
+                    )}
+                  </div>
                 </div>
               </article>
             ))}
@@ -256,4 +294,10 @@ export function JobSearchProgress({
       </div>
     </section>
   );
+}
+
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+  }).format(new Date(value));
 }

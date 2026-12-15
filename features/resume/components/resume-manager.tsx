@@ -256,18 +256,16 @@ export function ResumeManager({
   return (
     <>
       <article className="overflow-hidden rounded-2xl border border-card-border/80 bg-card shadow-[0_10px_30px_-24px_rgba(15,23,42,0.45)]">
-        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-divider px-6 py-5 sm:px-8">
-          <div>
-            <h3 className="font-semibold text-foreground">Resume file</h3>
+        <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 border-b border-divider px-6 py-5 sm:px-8">
+          <h3 className="row-start-1 font-semibold text-foreground">Resume file</h3>
 
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">
-              Keep one current resume ready for secure job matching and future
-              applications.
-            </p>
-          </div>
+          <p className="row-start-2 col-span-2 mt-1 text-sm leading-6 text-muted-foreground sm:col-span-1">
+            Keep one current resume ready for secure job matching and future
+            applications.
+          </p>
 
           <span
-            className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+            className={`col-start-2 row-start-1 justify-self-end rounded-full px-2.5 py-1 text-xs font-semibold ${
               resume
                 ? 'bg-emerald-50 text-emerald-600'
                 : 'bg-gold/15 text-mustard'
@@ -297,10 +295,10 @@ export function ResumeManager({
                 </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto">
                 <a
                   href="/api/resume/download"
-                  className="inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-border/50 bg-white px-3 text-sm font-semibold text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl border border-border/50 bg-white px-3 text-sm font-semibold text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:flex-none"
                 >
                   <Download className="size-4" aria-hidden="true" />
                   Download
@@ -309,7 +307,7 @@ export function ResumeManager({
                 <Button
                   type="button"
                   variant="destructive"
-                  className="h-9 px-3"
+                  className="h-10 flex-1 px-3 sm:flex-none"
                   onClick={() => handleDeleteOpenChange(true)}
                   disabled={isPending}
                 >
@@ -430,7 +428,11 @@ export function ResumeManager({
           </section>
 
           <footer className="flex justify-end border-t border-divider bg-muted/50 px-6 py-5 sm:px-8">
-            <Button type="submit" disabled={!selectedFile || isPending}>
+            <Button
+              type="submit"
+              className="w-full sm:w-auto"
+              disabled={!selectedFile || isPending}
+            >
               {resume ? (
                 <RefreshCw className="size-4" aria-hidden="true" />
               ) : (

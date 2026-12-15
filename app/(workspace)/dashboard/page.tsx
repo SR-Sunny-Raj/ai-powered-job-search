@@ -43,26 +43,25 @@ function GuestDashboard() {
       <DashboardSummary viewer="guest" />
 
       <section className="mt-6 overflow-hidden rounded-2xl border border-card-border/80 bg-card shadow-[0_10px_30px_-24px_rgba(15,23,42,0.45)]">
-        <div className="border-b border-divider px-6 py-6 sm:px-8">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
+        <div className="border-b border-divider px-5 py-5 sm:px-8 sm:py-6">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-semibold text-foreground">
                 Guest workspace active
               </h2>
-
-              <p className="mt-1 text-sm text-muted-foreground">
-                Explore before deciding whether to create an account
-              </p>
+              <span className="ml-auto rounded-full bg-gold/15 px-2.5 py-1 text-xs font-semibold text-mustard">
+                Session only
+              </span>
             </div>
 
-            <span className="rounded-full bg-gold/15 px-2.5 py-1 text-xs font-semibold text-mustard">
-              Session only
-            </span>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Explore before deciding whether to create an account
+            </p>
           </div>
         </div>
 
         <div className="grid gap-0 divide-y divide-divider sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-          <div className="flex flex-col justify-center p-6 sm:min-h-56 sm:p-8">
+          <div className="flex flex-col justify-center p-5 sm:min-h-56 sm:p-8">
             <p className="text-base font-semibold text-foreground">
               Explore freely
             </p>
@@ -73,18 +72,17 @@ function GuestDashboard() {
             </p>
           </div>
 
-          <div className="flex flex-col justify-center p-6 sm:min-h-56 sm:p-8">
+          <div className="flex flex-col justify-center p-5 sm:min-h-56 sm:p-8">
             <p className="text-base font-semibold text-foreground">
               Keep temporary work
             </p>
 
             <p className="mt-3 max-w-sm text-sm leading-6 text-muted-foreground">
-              Guest portals, filters, and saved jobs will remain in this browser
-              tab.
+              Guest portals, filters, and saved jobs stay in this session only.
             </p>
           </div>
 
-          <div className="flex flex-col justify-center p-6 sm:min-h-56 sm:p-8">
+          <div className="flex flex-col justify-center p-5 sm:min-h-56 sm:p-8">
             <p className="text-base font-semibold text-foreground">
               Save after login
             </p>
@@ -203,8 +201,20 @@ async function DashboardContent() {
             select: {
               title: true,
               companyName: true,
+              publishedAt: true,
               locationText: true,
+              workMode: true,
+              employmentType: true,
+              seniorityLevel: true,
               applicationUrl: true,
+              savedBy: {
+                where: {
+                  userId,
+                },
+                select: {
+                  userId: true,
+                },
+              },
             },
           },
         },
@@ -244,10 +254,15 @@ async function DashboardContent() {
     id: match.jobId,
     title: match.job.title,
     companyName: match.job.companyName,
+    publishedAt: match.job.publishedAt?.toISOString() ?? null,
     locationText: match.job.locationText,
+    workMode: match.job.workMode,
+    employmentType: match.job.employmentType,
+    seniorityLevel: match.job.seniorityLevel,
     matchScore: match.matchScore,
     applicationUrl: match.job.applicationUrl,
     isNew: match.seenAt === null,
+    isSaved: match.job.savedBy.length > 0,
   }));
 
   return (
