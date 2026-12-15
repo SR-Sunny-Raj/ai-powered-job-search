@@ -97,35 +97,39 @@ describe('workdayJobProvider', () => {
     );
   });
 
-  it('returns a partial snapshot when the defensive cap is reached', async () => {
-    const fetchMock = vi.fn<typeof fetch>();
+  it(
+    'returns a partial snapshot when the defensive cap is reached',
+    async () => {
+      const fetchMock = vi.fn<typeof fetch>();
 
-    for (let page = 0; page < 10; page += 1) {
-      fetchMock.mockResolvedValueOnce(
-        jsonResponse({
-          total: page === 0 ? 250 : 0,
-          jobPostings: Array.from({ length: 20 }, (_, index) => ({
-            title: `Role ${page}-${index}`,
-            externalPath: `/job/Role-${page}-${index}`,
-            locationsText: 'India',
-            bulletFields: [],
-          })),
-        }),
-      );
-    }
+      for (let page = 0; page < 25; page += 1) {
+        fetchMock.mockResolvedValueOnce(
+          jsonResponse({
+            total: page === 0 ? 550 : 0,
+            jobPostings: Array.from({ length: 20 }, (_, index) => ({
+              title: `Role ${page}-${index}`,
+              externalPath: `/job/Role-${page}-${index}`,
+              locationsText: 'India',
+              bulletFields: [],
+            })),
+          }),
+        );
+      }
 
-    vi.stubGlobal('fetch', fetchMock);
+      vi.stubGlobal('fetch', fetchMock);
 
-    const result = await workdayJobProvider.fetchJobs({
-      providerKey: 'example|wd5|External',
-      companyName: 'Example',
-      signal: new AbortController().signal,
-    });
+      const result = await workdayJobProvider.fetchJobs({
+        providerKey: 'example|wd5|External',
+        companyName: 'Example',
+        signal: new AbortController().signal,
+      });
 
-    expect(result.jobs).toHaveLength(200);
-    expect(result.snapshotType).toBe('PARTIAL');
-    expect(fetchMock).toHaveBeenCalledTimes(10);
-  });
+      expect(result.jobs).toHaveLength(500);
+      expect(result.snapshotType).toBe('PARTIAL');
+      expect(fetchMock).toHaveBeenCalledTimes(25);
+    },
+    15_000,
+  );
 
   it('retries a rate-limited Workday request before failing the portal', async () => {
     const fetchMock = vi
@@ -184,5 +188,80 @@ describe('workdayJobProvider', () => {
         title: 'Retry Success',
       }),
     ]);
+  });
+
+  it('retries with unfiltered searchText when India returns zero jobs', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          total: 0,
+          jobPostings: [],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          total: 1,
+          jobPostings: [
+            {
+              title: 'Unfiltered Job',
+              externalPath: '/job/Unfiltered_R1',
+              locationsText: 'Bengaluru',
+              bulletFields: [],
+            },
+          ],
+        }),
+      );
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await workdayJobProvider.fetchJobs({
+      providerKey: 'example|wd5|External',
+      companyName: 'Example',
+      signal: new AbortController().signal,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.jobs).toEqual([
+      expect.objectContaining({
+        title: 'Unfiltered Job',
+      }),
+    ]);
+  });
+
+  it('keeps list-level jobs when detail enrichment fails for a single job', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('Not found', { status: 404 }));
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const baseJob = {
+      sourceJobId: '/job/Broken_R1',
+      title: 'Backend Engineer',
+      companyName: 'Example',
+      department: null,
+      descriptionText: null,
+      locationText: 'Bengaluru, India',
+      countryCode: 'IN',
+      cities: ['Bengaluru'],
+      workMode: null,
+      employmentType: null,
+      seniorityLevel: null,
+      minExperienceYears: null,
+      maxExperienceYears: null,
+      skills: [],
+      applicationUrl: 'https://example.wd5.myworkdayjobs.com/External/job/Broken_R1',
+      publishedAt: null,
+    };
+
+    const enriched = await workdayJobProvider.enrichJobs!({
+      providerKey: 'example|wd5|External',
+      companyName: 'Example',
+      jobs: [baseJob],
+      signal: new AbortController().signal,
+    });
+
+    expect(enriched).toEqual([baseJob]);
   });
 });

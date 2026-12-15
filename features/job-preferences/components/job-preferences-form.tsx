@@ -27,6 +27,7 @@ import {
   saveJobPreferences,
   type JobPreferencesInput,
 } from '@/features/job-preferences/server/actions';
+import { hasConfiguredPreferences } from '@/features/job-search/matching/has-configured-preferences';
 import type { LocationOption } from '@/lib/locations/types';
 
 type WorkModeValue = JobPreferencesInput['workModes'][number];
@@ -234,10 +235,10 @@ export function JobPreferencesForm({
       return;
     }
 
-    if (values.jobTitles.length === 0) {
+    if (!hasConfiguredPreferences(values)) {
       setFeedback({
         type: 'error',
-        message: 'Add at least one job title.',
+        message: 'Configure at least one preference filter before saving.',
       });
       return;
     }
@@ -327,7 +328,6 @@ export function JobPreferencesForm({
           values={values.jobTitles}
           onChange={(jobTitles) => updateField('jobTitles', jobTitles)}
           disabled={isSaving}
-          required
         />
 
         <div className="grid gap-6 lg:grid-cols-2">
@@ -533,9 +533,11 @@ export function JobPreferencesForm({
 
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-muted-foreground">
-            {isDirty
-              ? 'You have unsaved changes.'
-              : 'Your current changes are saved.'}
+            {!hasConfiguredPreferences(values)
+              ? 'Select at least one filter above to save your job preferences.'
+              : isDirty
+                ? 'You have unsaved changes.'
+                : 'Your current changes are saved.'}
           </p>
 
           <div className="flex flex-col-reverse gap-2 sm:flex-row">

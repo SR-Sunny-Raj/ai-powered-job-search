@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Trash2 } from 'lucide-react';
+import { Building2, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GuestAddPortalDialog } from '@/features/guest-workspace/components/guest-add-portal-dialog';
 import { GuestEditPortalDialog } from '@/features/guest-workspace/components/guest-edit-portal-dialog';
@@ -191,7 +191,8 @@ export function GuestPortals({ catalogPortals, initialQuery }: GuestPortalsProps
     <div className="mx-auto w-full max-w-6xl">
       <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-sm font-semibold text-mustard">
+          <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-mustard">
+            <Building2 className="size-4" aria-hidden="true" />
             Guest portal workspace
           </p>
 

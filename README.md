@@ -30,8 +30,9 @@ route requires `Authorization: Bearer <CRON_SECRET>`. The included
 
 The shared catalog starts with verified searchable portals and has no fixed
 company ceiling. Private portal URLs are automatically recognized when they use Greenhouse, Lever,
-SmartRecruiters, Workday, Oracle Recruiting, Ashby, Recruitee, Workable, or
-Teamtailor. Eightfold supports Microsoft plus tenant/domain configurations
+SmartRecruiters, Workday, Oracle Recruiting, Ashby, Recruitee, Workable,
+Teamtailor, Breezy HR, Pinpoint, Rippling, Personio, BambooHR, Dover, JazzHR,
+Jobvite, Manatal, or Comeet. Eightfold supports Microsoft plus tenant/domain configurations
 from public PCSX URLs. The app also supports the configured Amazon and
 Atlassian feeds.
 

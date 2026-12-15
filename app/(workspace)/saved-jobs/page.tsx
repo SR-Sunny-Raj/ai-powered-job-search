@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import {
+  Bookmark,
   BriefcaseBusiness,
   ExternalLink,
   MapPin,
@@ -17,7 +18,10 @@ export default async function SavedJobsPage() {
   return (
     <div className="mx-auto w-full max-w-6xl">
       <header className="mb-8">
-        <p className="text-sm font-semibold text-mustard">Saved Jobs</p>
+        <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-mustard">
+          <Bookmark className="size-4" aria-hidden="true" />
+          Saved Jobs
+        </p>
         {viewer.kind === 'guest' ? (
           <>
             <div className="mt-1 flex flex-wrap items-center justify-between gap-3">

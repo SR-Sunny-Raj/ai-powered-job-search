@@ -122,4 +122,51 @@ describe('customJobProvider', () => {
       }),
     );
   });
+
+  it('normalizes the Cognizant XML feed and prioritizes India jobs', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        new Response(
+          `<?xml version="1.0" encoding="utf-8"?>
+          <source>
+            <job>
+              <title>US Architect</title>
+              <date>Mon, 14 Dec 2026 19:23:59 GMT</date>
+              <requisitionid>00070241901</requisitionid>
+              <url>https://careers.cognizant.com/india-en/jobs/00070241901/us-architect/</url>
+              <city>Richmond</city>
+              <country>United States</country>
+            </job>
+            <job>
+              <title>Java Developer</title>
+              <date>Mon, 14 Dec 2026 19:23:59 GMT</date>
+              <requisitionid>00070241902</requisitionid>
+              <url>https://careers.cognizant.com/india-en/jobs/00070241902/java-developer/</url>
+              <city>Chennai</city>
+              <country>India</country>
+              <category>Technology</category>
+            </job>
+          </source>`,
+          { status: 200, headers: { 'content-type': 'application/xml' } },
+        ),
+      ),
+    );
+
+    const result = await customJobProvider.fetchJobs({
+      providerKey: 'cognizant-india',
+      companyName: 'Cognizant',
+      signal: new AbortController().signal,
+    });
+
+    expect(result.jobs).toHaveLength(2);
+    expect(result.jobs[0]).toEqual(
+      expect.objectContaining({
+        sourceJobId: '00070241902',
+        title: 'Java Developer',
+        countryCode: 'IN',
+        cities: ['Chennai'],
+      }),
+    );
+  });
 });

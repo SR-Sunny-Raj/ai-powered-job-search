@@ -71,7 +71,7 @@ export async function getJobSearchProgress({
         },
       },
       results: {
-        take: 100,
+        take: 1_500,
         orderBy: [
           {
             matchScore: {
@@ -90,6 +90,7 @@ export async function getJobSearchProgress({
           job: {
             select: {
               id: true,
+              portalId: true,
               title: true,
               companyName: true,
               department: true,
@@ -118,6 +119,29 @@ export async function getJobSearchProgress({
     return null;
   }
 
+  const allRunResults = await prisma.jobSearchResult.findMany({
+    where: {
+      searchRunId: searchRun.id,
+    },
+    select: {
+      job: {
+        select: {
+          portalId: true,
+        },
+      },
+    },
+  });
+
+  const matchedCountByPortal = new Map<string, number>();
+
+  for (const row of allRunResults) {
+    const portalId = row.job.portalId;
+    matchedCountByPortal.set(
+      portalId,
+      (matchedCountByPortal.get(portalId) ?? 0) + 1,
+    );
+  }
+
   return {
     run: {
       id: searchRun.id,
@@ -138,6 +162,7 @@ export async function getJobSearchProgress({
       status: portalRun.status,
       attemptCount: portalRun.attemptCount,
       jobsFound: portalRun.jobsFound,
+      matchedJobsCount: matchedCountByPortal.get(portalRun.portalId) ?? 0,
       errorCode: portalRun.errorCode,
       errorMessage: portalRun.errorMessage,
       startedAt: portalRun.startedAt?.toISOString() ?? null,
@@ -145,6 +170,7 @@ export async function getJobSearchProgress({
     })),
     results: searchRun.results.map((result) => ({
       id: result.job.id,
+      portalId: result.job.portalId,
       title: result.job.title,
       companyName: result.job.companyName,
       department: result.job.department,

@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import Link from 'next/link';
 import { CircleAlert } from 'lucide-react';
 import { AuthShell } from '@/components/auth/auth-shell';
@@ -14,7 +15,37 @@ function getSingleValue(value: string | string[] | undefined) {
   return typeof value === 'string' ? value : null;
 }
 
-export default async function ResetPasswordPage({
+export default function ResetPasswordPage({
+  searchParams,
+}: ResetPasswordPageProps) {
+  return (
+    <Suspense
+      fallback={
+        <AuthShell
+          title="Choose a new password"
+          description="Enter a new password for your AI Powered Job Search account."
+          footer={
+            <p>
+              Return to{' '}
+              <Link
+                href="/sign-in"
+                className="font-semibold text-primary transition-colors hover:text-primary-hover"
+              >
+                sign in
+              </Link>
+            </p>
+          }
+        >
+          <div className="h-44 animate-pulse rounded-xl bg-muted" />
+        </AuthShell>
+      }
+    >
+      <ResetPasswordContent searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function ResetPasswordContent({
   searchParams,
 }: ResetPasswordPageProps) {
   const query = await searchParams;

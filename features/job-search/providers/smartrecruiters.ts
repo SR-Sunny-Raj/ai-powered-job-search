@@ -535,11 +535,22 @@ async function fetchSmartRecruitersJobs({
   let snapshotType: ProviderFetchResult['snapshotType'] = 'FULL';
 
   do {
-    const page = await fetchPage({
-      companyIdentifier,
-      offset,
-      signal,
-    });
+    let page: SmartRecruitersListResponse;
+
+    try {
+      page = await fetchPage({
+        companyIdentifier,
+        offset,
+        signal,
+      });
+    } catch (error) {
+      if (postingsById.size > 0) {
+        snapshotType = 'PARTIAL';
+        break;
+      }
+
+      throw error;
+    }
 
     totalFound = page.totalFound;
 
@@ -549,7 +560,7 @@ async function fetchSmartRecruitersJobs({
 
     offset += page.content.length;
 
-    if (page.content.length === 0 && offset < totalFound) {
+    if ((page.content.length === 0 && offset < totalFound) || signal.aborted) {
       snapshotType = 'PARTIAL';
       break;
     }

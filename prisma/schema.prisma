@@ -63,6 +63,16 @@ enum PortalProvider {
   RECRUITEE
   WORKABLE
   TEAMTAILOR
+  BREEZY
+  PINPOINT
+  RIPPLING
+  PERSONIO
+  BAMBOOHR
+  DOVER
+  JAZZHR
+  JOBVITE
+  MANATAL
+  COMEET
   STRUCTURED_WEB
   CUSTOM
 }
@@ -215,6 +225,23 @@ model UserJobMatch {
   @@index([jobId])
 }
 
+enum DigestFrequency {
+  DAILY
+  WEEKLY
+}
+
+model MailingPreference {
+  userId           String          @id
+  enabled          Boolean         @default(true)
+  frequency        DigestFrequency @default(DAILY)
+  minMatchScore    Int             @default(50)
+  maxJobsPerDigest Int             @default(10)
+  lastDigestSentAt DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
 model UserSavedJob {
   userId  String
   jobId   String
@@ -245,6 +272,7 @@ model User {
   jobSearchRuns        JobSearchRun[]
   jobMatches           UserJobMatch[]
   savedJobs            UserSavedJob[]
+  mailingPreference    MailingPreference?
 }
 
 model PortalFollow {

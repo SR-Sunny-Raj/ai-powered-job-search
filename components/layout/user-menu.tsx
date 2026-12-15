@@ -6,6 +6,7 @@ import {
   LoaderCircle,
   LogIn,
   LogOut,
+  Settings,
   UserPlus,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -98,6 +99,17 @@ export function UserMenu({ userName, userEmail }: UserMenuProps) {
               </p>
             </div>
             <div className="my-1 h-px bg-border" />
+            <Menu.Item
+              render={
+                <Link
+                  href="/settings"
+                  className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-2.5 text-sm font-medium text-foreground outline-none focus:bg-muted"
+                />
+              }
+            >
+              <Settings className="size-4" aria-hidden="true" />
+              Settings
+            </Menu.Item>
             <Menu.Item
               disabled={isSigningOut}
               onClick={handleSignOut}

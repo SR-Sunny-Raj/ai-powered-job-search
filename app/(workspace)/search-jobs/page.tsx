@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { Search } from 'lucide-react';
 import { PortalStatus } from '@/app/generated/prisma/enums';
 import { SearchJobsPortalSelector } from '@/features/job-search/components/search-jobs-portal-selector';
 import { hasJobProviderAdapter } from '@/features/job-search/providers';
@@ -73,9 +74,9 @@ async function SearchJobsPortalOptions({
         recommended: false,
         searchable:
           isSearchablePortalStatus(portal.status) &&
-          portal.provider !== null &&
-          Boolean(portal.providerKey?.trim()) &&
-          hasJobProviderAdapter(portal.provider),
+          (portal.provider === null ||
+            (Boolean(portal.providerKey?.trim()) &&
+              hasJobProviderAdapter(portal.provider))),
         coverage:
           portal.status === PortalStatus.PARTIAL
             ? ('partial' as const)
@@ -115,7 +116,8 @@ async function SearchJobsPortalOptions({
 
   const userId = viewer.user.id;
 
-  const [databasePortals, initialProgress, savedPreferences] = await Promise.all([
+  const [databasePortals, initialProgress, savedPreferences, latestRun] =
+    await Promise.all([
     prisma.careerPortal.findMany({
       where: {
         OR: [
@@ -175,7 +177,45 @@ async function SearchJobsPortalOptions({
     }),
     getJobSearchProgress({ userId }),
     prisma.jobPreference.findUnique({ where: { userId } }),
+    prisma.jobSearchRun.findFirst({
+      where: { userId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { preferenceSnapshot: true },
+    }),
   ]);
+
+  const snapshot =
+    latestRun?.preferenceSnapshot &&
+    typeof latestRun.preferenceSnapshot === 'object' &&
+    !Array.isArray(latestRun.preferenceSnapshot)
+      ? (latestRun.preferenceSnapshot as Partial<JobPreferencesInput>)
+      : null;
+
+  const initialFilters: JobPreferencesInput = snapshot
+    ? {
+        jobTitles: Array.isArray(snapshot.jobTitles) ? snapshot.jobTitles : [],
+        keywords: Array.isArray(snapshot.keywords) ? snapshot.keywords : [],
+        skills: Array.isArray(snapshot.skills) ? snapshot.skills : [],
+        countryCode:
+          typeof snapshot.countryCode === 'string' ? snapshot.countryCode : null,
+        cities: Array.isArray(snapshot.cities) ? snapshot.cities : [],
+        workModes: Array.isArray(snapshot.workModes) ? snapshot.workModes : [],
+        minExperienceYears:
+          typeof snapshot.minExperienceYears === 'number'
+            ? snapshot.minExperienceYears
+            : null,
+        maxExperienceYears:
+          typeof snapshot.maxExperienceYears === 'number'
+            ? snapshot.maxExperienceYears
+            : null,
+        employmentTypes: Array.isArray(snapshot.employmentTypes)
+          ? snapshot.employmentTypes
+          : [],
+        seniorityLevels: Array.isArray(snapshot.seniorityLevels)
+          ? snapshot.seniorityLevels
+          : [],
+      }
+    : emptyFilters;
 
   const jobPreferences: JobPreferencesInput | null = savedPreferences
     ? {
@@ -198,9 +238,9 @@ async function SearchJobsPortalOptions({
         (portal) =>
           portal.quickSearchSelections.length > 0 &&
           isSearchablePortalStatus(portal.status) &&
-          portal.provider !== null &&
-          Boolean(portal.providerKey?.trim()) &&
-          hasJobProviderAdapter(portal.provider),
+          (portal.provider === null ||
+            (Boolean(portal.providerKey?.trim()) &&
+              hasJobProviderAdapter(portal.provider))),
       )
       .map((portal) => portal.id),
   );
@@ -211,9 +251,9 @@ async function SearchJobsPortalOptions({
       .filter(
         (portal) =>
           isSearchablePortalStatus(portal.status) &&
-          portal.provider !== null &&
-          Boolean(portal.providerKey?.trim()) &&
-          hasJobProviderAdapter(portal.provider),
+          (portal.provider === null ||
+            (Boolean(portal.providerKey?.trim()) &&
+              hasJobProviderAdapter(portal.provider))),
       )
       .sort((firstPortal, secondPortal) => {
         const firstDate = firstPortal.follows[0]?.createdAt.getTime() ?? 0;
@@ -245,9 +285,9 @@ async function SearchJobsPortalOptions({
         recommended: recommendedIds.has(portal.id),
         searchable:
           isSearchablePortalStatus(portal.status) &&
-          portal.provider !== null &&
-          Boolean(portal.providerKey?.trim()) &&
-          hasJobProviderAdapter(portal.provider),
+          (portal.provider === null ||
+            (Boolean(portal.providerKey?.trim()) &&
+              hasJobProviderAdapter(portal.provider))),
         coverage:
           portal.status === PortalStatus.PARTIAL
             ? 'partial'
@@ -267,7 +307,7 @@ async function SearchJobsPortalOptions({
       viewer="authenticated"
       portals={portals}
       initialProgress={initialProgress}
-      initialFilters={emptyFilters}
+      initialFilters={initialFilters}
       jobPreferences={jobPreferences}
       countryOptions={getCountryOptions()}
     />
@@ -284,7 +324,10 @@ function SearchJobsLayout({
   return (
     <div className="mx-auto w-full max-w-6xl">
       <header className="mb-8">
-        <p className="text-sm font-semibold text-mustard">Search Jobs</p>
+        <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-mustard">
+          <Search className="size-4" aria-hidden="true" />
+          Search Jobs
+        </p>
 
         {isGuest ? (
           <>

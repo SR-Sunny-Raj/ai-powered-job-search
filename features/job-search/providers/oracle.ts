@@ -15,7 +15,7 @@ import {
 } from '@/features/job-search/providers/types';
 
 const PAGE_SIZE = 25;
-const MAX_POSTINGS = 200;
+const MAX_POSTINGS = 500;
 
 type OracleConfiguration = {
   host: string;
@@ -426,13 +426,23 @@ async function fetchOracleJobs({
   let total = 0;
 
   do {
-    const page = await requestSearch({
-      configuration,
-      limit: PAGE_SIZE,
-      offset,
-      selectedLocationId: indiaLocation.id,
-      signal,
-    });
+    let page: OracleSearchResponse;
+
+    try {
+      page = await requestSearch({
+        configuration,
+        limit: PAGE_SIZE,
+        offset,
+        selectedLocationId: indiaLocation.id,
+        signal,
+      });
+    } catch (error) {
+      if (postingsById.size > 0) {
+        break;
+      }
+
+      throw error;
+    }
 
     total = page.totalJobsCount;
 
@@ -442,7 +452,7 @@ async function fetchOracleJobs({
 
     offset += page.jobs.length;
 
-    if (page.jobs.length === 0) {
+    if (page.jobs.length === 0 || signal.aborted) {
       break;
     }
   } while (offset < total && postingsById.size < MAX_POSTINGS);

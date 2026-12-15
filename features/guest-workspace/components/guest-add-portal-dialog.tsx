@@ -142,7 +142,7 @@ export function GuestAddPortalDialog({
               </p>
             </div>
 
-            <DialogFooter>
+            <DialogFooter className="flex-col! sm:flex-row!">
               <Button
                 type="button"
                 variant="cancel"

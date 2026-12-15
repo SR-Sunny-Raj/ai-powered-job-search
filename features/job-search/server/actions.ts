@@ -11,9 +11,11 @@ import {
   WorkMode,
 } from '@/app/generated/prisma/enums';
 import type { JobPreferencesInput } from '@/features/job-preferences/server/actions';
+import { hasSearchTextFilters } from '@/features/job-search/matching/has-configured-preferences';
 import { matchJobToPreferences } from '@/features/job-search/matching/match-job-to-preferences';
 import { getJobProviderAdapter, hasJobProviderAdapter } from '@/features/job-search/providers';
-import { fetchProviderJobsWithRetry } from '@/features/job-search/providers/fetch-provider-jobs';
+import { fetchProviderJobsWithFallback } from '@/features/job-search/providers/fetch-provider-jobs';
+import { detectJobProvider } from '@/lib/portals/detect-job-provider';
 import { ProviderAdapterError } from '@/features/job-search/providers/types';
 import type { NormalizedProviderJob } from '@/features/job-search/providers/types';
 import type { JobSearchProgressResponse } from '@/features/job-search/types';
@@ -23,9 +25,9 @@ import { normalizeCareerUrl } from '@/lib/portals/normalize-career-url';
 import { auth } from '@/lib/auth/auth';
 import { prisma } from '@/lib/db/prisma';
 
-const MAX_INTERACTIVE_PORTALS = 15;
-const MAX_GUEST_PORTALS = 5;
-const GUEST_PORTAL_TIMEOUT_MS = 15_000;
+const MAX_INTERACTIVE_PORTALS = 30;
+const MAX_GUEST_PORTALS = 15;
+const GUEST_PORTAL_TIMEOUT_MS = 180_000;
 
 type GuestJobSearchResult =
   | { ok: true; progress: JobSearchProgressResponse }
@@ -138,7 +140,7 @@ export async function searchJobsAsGuest(input: {
 
   const filters = normalizeFilters(input.filters);
   if (!filters) {
-    return { ok: false, message: 'Add at least one job title and check your filters.' };
+    return { ok: false, message: 'Add at least one job title, keyword, or skill and check your search criteria.' };
   }
 
   try {
@@ -160,9 +162,9 @@ export async function searchJobsAsGuest(input: {
 
     if (catalogPortals.some((portal) =>
       !isSearchablePortalStatus(portal.status) ||
-      !portal.provider ||
-      !portal.providerKey?.trim() ||
-      !hasJobProviderAdapter(portal.provider),
+      (portal.provider !== null &&
+        (!portal.providerKey?.trim() ||
+          !hasJobProviderAdapter(portal.provider))),
     )) {
       return { ok: false, message: 'One or more selected portals are not ready for searching.' };
     }
@@ -171,40 +173,101 @@ export async function searchJobsAsGuest(input: {
       ...catalogPortals.map((portal) => ({
         id: portal.id,
         canonicalUrl: portal.canonicalUrl,
-        provider: portal.provider!,
-        providerKey: portal.providerKey!.trim(),
+        provider: portal.provider ?? PortalProvider.STRUCTURED_WEB,
+        providerKey:
+          portal.provider && portal.providerKey?.trim()
+            ? portal.providerKey.trim()
+            : portal.canonicalUrl,
         companyName: portal.company?.name ?? new URL(portal.canonicalUrl).hostname,
       })),
-      ...customPortals.map((portal) => ({
-        id: portal.id,
-        canonicalUrl: portal.url,
-        provider: PortalProvider.STRUCTURED_WEB,
-        providerKey: portal.url,
-        companyName: portal.companyName,
-      })),
+      ...customPortals.map((portal) => {
+        let detected = null;
+
+        try {
+          detected = detectJobProvider(portal.url);
+        } catch {
+          detected = null;
+        }
+
+        return {
+          id: portal.id,
+          canonicalUrl: detected?.canonicalUrl ?? portal.url,
+          provider: detected?.provider ?? PortalProvider.STRUCTURED_WEB,
+          providerKey: detected?.providerKey ?? portal.url,
+          companyName: portal.companyName,
+        };
+      }),
     ];
 
     type GuestPortal = (typeof portals)[number];
     type GuestMatch = { portal: GuestPortal; job: NormalizedProviderJob; score: number; reasons: string[] };
     const matches: GuestMatch[] = [];
+    const matchedCounts = new Array<number>(portals.length).fill(0);
     const portalResults: JobSearchProgressResponse['portals'] = new Array(portals.length);
     const preferences = filters;
 
-    await runWithConcurrency(portals, 2, async (portal, index) => {
+    await runWithConcurrency(portals, 4, async (portal, index) => {
       const startedAt = new Date().toISOString();
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), GUEST_PORTAL_TIMEOUT_MS);
       const companyName = portal.companyName;
       try {
         const provider = getJobProviderAdapter(portal.provider);
-        const response = await fetchProviderJobsWithRetry(provider, {
-          providerKey: portal.providerKey,
-          companyName,
-          signal: controller.signal,
-        });
-        for (const job of response.jobs) {
+        let jobsToMatch: NormalizedProviderJob[];
+
+        try {
+          const { result: response } = await fetchProviderJobsWithFallback(
+            provider,
+            {
+              providerKey: portal.providerKey,
+              companyName,
+              signal: controller.signal,
+              fallbackUrl: portal.canonicalUrl,
+            },
+          );
+          jobsToMatch = response.jobs;
+        } catch (error) {
+          const isNonRetryableConfigError =
+            error instanceof ProviderAdapterError &&
+            (error.code === 'INVALID_CONFIGURATION' ||
+              error.code === 'UNSUPPORTED_PROVIDER');
+
+          if (isNonRetryableConfigError) {
+            throw error;
+          }
+
+          const cachedJobs = await prisma.jobPosting.findMany({
+            where: {
+              portalId: portal.id,
+              isActive: true,
+            },
+            select: {
+              sourceJobId: true,
+              title: true,
+              companyName: true,
+              department: true,
+              descriptionText: true,
+              locationText: true,
+              countryCode: true,
+              cities: true,
+              workMode: true,
+              employmentType: true,
+              seniorityLevel: true,
+              minExperienceYears: true,
+              maxExperienceYears: true,
+              skills: true,
+              applicationUrl: true,
+              publishedAt: true,
+            },
+          });
+
+          jobsToMatch = cachedJobs;
+        }
+
+        for (const job of jobsToMatch) {
           const match = matchJobToPreferences(job, preferences);
           if (!match.matches) continue;
+          matchedCounts[index] += 1;
           matches.push({ portal, job, score: match.score, reasons: match.reasons });
         }
         portalResults[index] = {
@@ -213,7 +276,8 @@ export async function searchJobsAsGuest(input: {
           url: portal.canonicalUrl,
           status: PortalSearchRunStatus.COMPLETED,
           attemptCount: 1,
-          jobsFound: response.jobs.length,
+          jobsFound: jobsToMatch.length,
+          matchedJobsCount: matchedCounts[index],
           errorCode: null,
           errorMessage: null,
           startedAt,
@@ -242,8 +306,9 @@ export async function searchJobsAsGuest(input: {
       second.score - first.score ||
       (second.job.publishedAt?.getTime() ?? 0) - (first.job.publishedAt?.getTime() ?? 0),
     );
-    const results: JobSearchProgressResponse['results'] = matches.slice(0, 100).map(({ portal, job, score, reasons }) => ({
+    const results: JobSearchProgressResponse['results'] = matches.slice(0, 1_500).map(({ portal, job, score, reasons }) => ({
       id: `guest:${portal.id}:${job.sourceJobId}`,
+      portalId: portal.id,
       title: job.title,
       companyName: job.companyName || portal.companyName || 'Unknown company',
       department: job.department,
@@ -316,8 +381,7 @@ function normalizeFilters(value: unknown): JobPreferencesInput | null {
   const cities = unique(list('cities') as string[]);
   if (cities.length && (!normalizedCountry || cities.some((city) => !getValidCityValues(normalizedCountry).has(city)))) return null;
   const jobTitles = unique(list('jobTitles') as string[]);
-  if (jobTitles.length === 0) return null;
-  return {
+  const normalizedFilters: JobPreferencesInput = {
     jobTitles,
     keywords: unique(list('keywords') as string[]),
     skills: unique(list('skills') as string[]),
@@ -329,6 +393,8 @@ function normalizeFilters(value: unknown): JobPreferencesInput | null {
     employmentTypes: [...new Set(employmentTypes)] as JobPreferencesInput['employmentTypes'],
     seniorityLevels: [...new Set(seniorityLevels)] as JobPreferencesInput['seniorityLevels'],
   };
+  if (!hasSearchTextFilters(normalizedFilters)) return null;
+  return normalizedFilters;
 }
 
 export async function createJobSearchRun(input: {
@@ -356,7 +422,7 @@ export async function createJobSearchRun(input: {
   }
 
   const filters = normalizeFilters(input.filters);
-  if (!filters) return { ok: false, message: 'Add at least one job title and check your filters.' };
+  if (!filters) return { ok: false, message: 'Add at least one job title, keyword, or skill and check your search criteria.' };
 
   try {
     const result = await prisma.$transaction(
@@ -398,9 +464,9 @@ export async function createJobSearchRun(input: {
         const hasUnsearchablePortal = portals.some(
           (portal) =>
             !isSearchablePortalStatus(portal.status) ||
-            portal.provider === null ||
-            !portal.providerKey?.trim() ||
-            !hasJobProviderAdapter(portal.provider),
+            (portal.provider !== null &&
+              (!portal.providerKey?.trim() ||
+                !hasJobProviderAdapter(portal.provider))),
         );
 
         if (hasUnsearchablePortal) {

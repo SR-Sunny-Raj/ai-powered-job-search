@@ -1,10 +1,16 @@
 import 'server-only';
 
+import { XMLParser } from 'fast-xml-parser';
 import {
   EmploymentType,
   PortalProvider,
 } from '@/app/generated/prisma/enums';
 import { htmlToPlainText } from '@/features/job-search/providers/html-to-plain-text';
+import {
+  inferCountryCode,
+  normalizeEmploymentType,
+  safeNormalizeList,
+} from '@/features/job-search/providers/provider-normalize';
 import {
   ProviderAdapterError,
   type FetchProviderJobsInput,
@@ -14,6 +20,7 @@ import {
 } from '@/features/job-search/providers/types';
 
 const AMAZON_MAX_POSTINGS = 100;
+const COGNIZANT_MAX_POSTINGS = 500;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -287,6 +294,148 @@ async function fetchAtlassianJobs({
   };
 }
 
+async function fetchCognizantJobs({
+  companyName,
+  signal,
+}: FetchProviderJobsInput): Promise<ProviderFetchResult> {
+  let response: Response;
+
+  try {
+    response = await fetch(
+      'https://careers.cognizant.com/india-en/jobs/xml/?rss=true',
+      {
+        headers: {
+          Accept: 'application/xml, text/xml',
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+        },
+        cache: 'no-store',
+        signal,
+      },
+    );
+  } catch (error) {
+    if (signal.aborted) {
+      throw new ProviderAdapterError({
+        code: 'REQUEST_ABORTED',
+        message: 'The Cognizant careers request was cancelled or timed out.',
+        retryable: true,
+      });
+    }
+
+    console.error('Cognizant careers request failed:', error);
+
+    throw new ProviderAdapterError({
+      code: 'UPSTREAM_UNAVAILABLE',
+      message: 'Cognizant careers could not be reached.',
+      retryable: true,
+    });
+  }
+
+  if (!response.ok) {
+    throw new ProviderAdapterError({
+      code: 'UPSTREAM_UNAVAILABLE',
+      message: `Cognizant careers returned HTTP ${response.status}.`,
+      retryable: response.status >= 500 || response.status === 429,
+      status: response.status,
+    });
+  }
+
+  const xml = await response.text();
+  let parsed: unknown;
+
+  try {
+    const parser = new XMLParser({
+      ignoreAttributes: true,
+      trimValues: true,
+      parseTagValue: false,
+    });
+    parsed = parser.parse(xml);
+  } catch {
+    throw new ProviderAdapterError({
+      code: 'INVALID_RESPONSE',
+      message: 'Cognizant returned invalid XML.',
+      retryable: false,
+    });
+  }
+
+  if (!isRecord(parsed) || !isRecord(parsed.source)) {
+    throw new ProviderAdapterError({
+      code: 'INVALID_RESPONSE',
+      message: 'Cognizant returned an invalid jobs feed.',
+      retryable: false,
+    });
+  }
+
+  const rawJobs = Array.isArray(parsed.source.job)
+    ? parsed.source.job
+    : parsed.source.job
+      ? [parsed.source.job]
+      : [];
+
+  const normalized = safeNormalizeList(rawJobs, (item) => {
+    if (!isRecord(item)) {
+      return null;
+    }
+
+    const title = optionalString(item.title);
+    const url = optionalString(item.url);
+    const id =
+      optionalString(item.requisitionid) ??
+      optionalString(item.apijobid) ??
+      optionalString(item.referencenumber) ??
+      url;
+
+    if (!title || !url || !id) {
+      return null;
+    }
+
+    const parsedUrl = new URL(url);
+
+    if (parsedUrl.protocol !== 'https:') {
+      return null;
+    }
+
+    const city = optionalString(item.city);
+    const state = optionalString(item.state);
+    const country = optionalString(item.country);
+    const locationText =
+      [city, state, country].filter(Boolean).join(', ') || null;
+    const description = optionalString(item.description);
+
+    return {
+      sourceJobId: id,
+      title,
+      companyName,
+      department: optionalString(item.category),
+      descriptionText: description ? htmlToPlainText(description) : null,
+      locationText,
+      countryCode: inferCountryCode(country, locationText),
+      cities: city ? [city] : [],
+      workMode: null,
+      employmentType: normalizeEmploymentType(optionalString(item.jobtype)),
+      seniorityLevel: null,
+      minExperienceYears: null,
+      maxExperienceYears: null,
+      skills: [],
+      applicationUrl: parsedUrl.toString(),
+      publishedAt: parseDate(optionalString(item.date)),
+    } satisfies NormalizedProviderJob;
+  });
+
+  const indiaJobs = normalized.filter((job) => job.countryCode === 'IN');
+  const otherJobs = normalized.filter((job) => job.countryCode !== 'IN');
+  const prioritized = [...indiaJobs, ...otherJobs].slice(
+    0,
+    COGNIZANT_MAX_POSTINGS,
+  );
+
+  return {
+    jobs: prioritized,
+    snapshotType:
+      normalized.length <= COGNIZANT_MAX_POSTINGS ? 'FULL' : 'PARTIAL',
+  };
+}
+
 async function fetchCustomJobs(input: FetchProviderJobsInput) {
   if (input.providerKey === 'amazon-india') {
     return fetchAmazonJobs(input);
@@ -294,6 +443,10 @@ async function fetchCustomJobs(input: FetchProviderJobsInput) {
 
   if (input.providerKey === 'atlassian-india') {
     return fetchAtlassianJobs(input);
+  }
+
+  if (input.providerKey === 'cognizant-india') {
+    return fetchCognizantJobs(input);
   }
 
   throw new ProviderAdapterError({

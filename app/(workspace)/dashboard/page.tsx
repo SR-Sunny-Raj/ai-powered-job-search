@@ -11,6 +11,7 @@ import {
 import { DashboardSummary } from '@/components/dashboard/dashboard-summary';
 import { prisma } from '@/lib/db/prisma';
 import { getWorkspaceViewer } from '@/lib/auth/get-workspace-viewer';
+import { hasConfiguredPreferences } from '@/features/job-search/matching/match-job-to-preferences';
 
 export default function DashboardPage() {
   return (
@@ -111,6 +112,7 @@ async function DashboardContent() {
     followedPortalCount,
     followedPortals,
     jobPreference,
+    mailingPreference,
     resume,
     recentJobMatches,
   ] =
@@ -127,7 +129,7 @@ async function DashboardContent() {
         orderBy: {
           createdAt: 'desc',
         },
-        take: 3,
+        take: 10,
         select: {
           portal: {
             select: {
@@ -166,6 +168,17 @@ async function DashboardContent() {
           maxExperienceYears: true,
           employmentTypes: true,
           seniorityLevels: true,
+        },
+      }),
+      prisma.mailingPreference.findUnique({
+        where: {
+          userId,
+        },
+        select: {
+          enabled: true,
+          frequency: true,
+          minMatchScore: true,
+          maxJobsPerDigest: true,
         },
       }),
       prisma.resume.findUnique({
@@ -234,7 +247,7 @@ async function DashboardContent() {
   );
 
   const jobPreferenceSummary =
-    jobPreference && jobPreference.jobTitles.length > 0
+    jobPreference && hasConfiguredPreferences(jobPreference)
       ? {
           jobTitleCount: jobPreference.jobTitles.length,
           skillCount: jobPreference.skills.length,
@@ -287,6 +300,7 @@ async function DashboardContent() {
       <section aria-label="Job search setup" className="mt-6">
         <JobSearchSetupCard
           jobPreferenceSummary={jobPreferenceSummary}
+          mailingPreferenceSummary={mailingPreference}
           resumeSummary={resume}
         />
       </section>

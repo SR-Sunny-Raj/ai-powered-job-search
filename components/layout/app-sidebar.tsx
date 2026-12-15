@@ -1,14 +1,9 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import {
-  Flame,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Settings,
-  X,
-} from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, Settings, X } from 'lucide-react';
 import { useState } from 'react';
 import { navigationItems } from './navigation';
 import { SidebarAccount } from './sidebar-account';
@@ -43,7 +38,7 @@ export function AppSidebar({
     >
       <div
         className={`flex h-20 shrink-0 items-center border-b border-white/10 ${
-          collapsed ? 'justify-center px-2' : 'justify-between gap-3 px-5'
+          collapsed ? 'justify-center px-2' : 'w-65 justify-between gap-3 px-5'
         }`}
       >
         {collapsed ? (
@@ -52,21 +47,33 @@ export function AppSidebar({
             onClick={() => setDesktopCollapsed(false)}
             aria-label="Expand sidebar"
             title="Expand sidebar"
-            className="inline-flex size-10 items-center justify-center rounded-xl text-gold transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-gold"
+            className="inline-flex size-10 items-center justify-center rounded-xl transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-gold"
           >
-            <Flame className="size-6" aria-hidden="true" />
+            <Image
+              src="/ai-job-search-1.png"
+              alt="AI Powered Job Search"
+              width={36}
+              height={36}
+              className="size-9 object-contain drop-shadow-[0_8px_14px_rgba(194,65,12,0.35)]"
+            />
           </button>
         ) : (
           <>
             <div className="flex min-w-0 items-center gap-3">
-              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary text-white shadow-lg shadow-primary/20">
-                <Flame className="size-5" aria-hidden="true" />
-              </span>
+              <Image
+                src="/ai-job-search-1.png"
+                alt="AI Powered Job Search"
+                width={40}
+                height={40}
+                className="size-10 shrink-0 object-contain drop-shadow-[0_8px_14px_rgba(194,65,12,0.35)]"
+              />
               <div className="min-w-0">
                 <h2 className="truncate text-base font-semibold tracking-tight">
                   AI Powered
                 </h2>
-                <p className="text-xs text-stone-400">Job Search</p>
+                <p className="whitespace-nowrap text-xs text-stone-400">
+                  Job Search
+                </p>
               </div>
             </div>
             <button
@@ -90,7 +97,9 @@ export function AppSidebar({
 
       <nav
         aria-label="Workspace"
-        className="flex-1 overflow-x-hidden overflow-y-auto px-3 py-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className={`flex-1 overflow-x-hidden overflow-y-auto px-3 py-6 scrollbar-none [&::-webkit-scrollbar]:hidden ${
+          collapsed ? '' : 'w-65'
+        }`}
       >
         {!collapsed && (
           <p className="mb-2 px-3 text-xs font-semibold uppercase tracking-[0.16em] text-stone-400">
@@ -130,7 +139,9 @@ export function AppSidebar({
                       </span>
                     </>
                   )}
-                  {collapsed && <span className="sr-only">{item.title} — Soon</span>}
+                  {collapsed && (
+                    <span className="sr-only">{item.title} — Soon</span>
+                  )}
                 </div>
               );
             }
@@ -147,7 +158,9 @@ export function AppSidebar({
               >
                 <Icon className="size-5 shrink-0" aria-hidden="true" />
                 {!collapsed && (
-                  <span className="truncate text-sm font-medium">{item.title}</span>
+                  <span className="truncate text-sm font-medium">
+                    {item.title}
+                  </span>
                 )}
               </Link>
             );
@@ -157,23 +170,23 @@ export function AppSidebar({
 
       {!collapsed && (
         <div
-          className={`shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] ${
+          className={`w-65 shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] ${
             mobile ? 'border-t border-white/10 pt-4' : 'pt-2'
           }`}
         >
-          <div
-            title="Settings — Soon"
-            aria-disabled="true"
-            className="flex h-11 cursor-not-allowed items-center gap-3 rounded-xl px-3 text-stone-500"
+          <Link
+            href="/settings"
+            onClick={onNavigate}
+            aria-current={isActive('/settings') ? 'page' : undefined}
+            className={`flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-gold ${
+              isActive('/settings')
+                ? 'bg-gold/15 text-gold'
+                : 'text-stone-300 hover:bg-white/7 hover:text-white'
+            }`}
           >
             <Settings className="size-5 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">
-              Settings
-            </span>
-            <span className="rounded-full border border-white/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide">
-              Soon
-            </span>
-          </div>
+            <span className="min-w-0 flex-1 truncate">Settings</span>
+          </Link>
 
           {viewer.kind === 'authenticated' && (
             <SidebarAccount
@@ -190,8 +203,10 @@ export function AppSidebar({
                 : 'mt-2 border-t border-white/10 pt-4'
             }`}
           >
-            <p className="text-stone-400">Crafted with 🧡 by Sunny</p>
-            <p className="mt-1 text-stone-500">
+            <p className="whitespace-nowrap text-stone-400">
+              Crafted with 🧡 by Sunny
+            </p>
+            <p className="mt-1 whitespace-nowrap text-stone-500">
               Reach out to me at{' '}
               <a
                 href="https://sraj.netlify.app"

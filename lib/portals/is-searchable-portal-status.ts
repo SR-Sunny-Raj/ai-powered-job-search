@@ -6,8 +6,9 @@ import {
 export const SEARCHABLE_PORTAL_STATUSES = [
   PortalStatus.SUPPORTED,
   PortalStatus.PARTIAL,
+  PortalStatus.NEEDS_REVIEW,
 ] as const;
 
 export function isSearchablePortalStatus(status: PortalStatusValue) {
-  return status !== PortalStatus.NEEDS_REVIEW;
+  return status !== PortalStatus.UNSUPPORTED;
 }

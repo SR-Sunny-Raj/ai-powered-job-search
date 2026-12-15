@@ -10,6 +10,7 @@ import { LocationSelector } from '@/features/job-preferences/components/location
 import type { PreferenceOption } from '@/features/job-preferences/components/preference-option-group';
 import { MultiSelectFilter } from '@/features/job-search/components/multi-select-filter';
 import { TagInput } from '@/features/job-preferences/components/tag-input';
+import { hasSearchTextFilters } from '@/features/job-search/matching/has-configured-preferences';
 import type { JobPreferencesInput } from '@/features/job-preferences/server/actions';
 import type { LocationOption } from '@/lib/locations/types';
 
@@ -22,6 +23,7 @@ type SearchJobFiltersProps = {
   onSearch: () => void;
   onSearchUsingPreferences: () => void;
   canSearchUsingPreferences: boolean;
+  showUsePreferences?: boolean;
   hasSelectedPortals: boolean;
 };
 
@@ -60,6 +62,7 @@ export function SearchJobFilters({
   onSearch,
   onSearchUsingPreferences,
   canSearchUsingPreferences,
+  showUsePreferences = true,
   hasSelectedPortals,
 }: SearchJobFiltersProps) {
   function update<K extends keyof JobPreferencesInput>(field: K, value: JobPreferencesInput[K]) {
@@ -70,18 +73,18 @@ export function SearchJobFilters({
     <section className="relative z-10 mb-6 rounded-2xl border border-card-border/80 bg-card shadow-[0_10px_30px_-24px_rgba(15,23,42,0.45)]">
       <header className="border-b border-divider px-5 py-5 sm:px-6">
         <h3 className="font-semibold text-foreground">Job filters</h3>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">These filters apply to this search only. Your saved preferences stay unchanged.</p>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">Add at least one job title, keyword, or skill to search. These filters apply to this search only; your saved preferences stay unchanged.</p>
       </header>
       <div className="grid gap-8 p-5 sm:p-6">
         <div className="grid gap-6">
-          <TagInput label="Job titles" description="Role names to search for." placeholder="Frontend Developer" values={values.jobTitles} onChange={(v) => update('jobTitles', v)} disabled={disabled} required />
+          <TagInput label="Job titles" description="Role names to search for." placeholder="Frontend Developer" values={values.jobTitles} onChange={(v) => update('jobTitles', v)} disabled={disabled} />
           <div className="grid gap-6 lg:grid-cols-2">
             <TagInput label="Keywords" description="Technologies, domains, or important search terms." placeholder="Next.js" values={values.keywords} onChange={(v) => update('keywords', v)} disabled={disabled} />
             <TagInput label="Skills" description="Skills that should influence matching." placeholder="TypeScript" values={values.skills} onChange={(v) => update('skills', v)} disabled={disabled} />
           </div>
         </div>
         <div className="grid gap-6">
-          <LocationSelector countries={countryOptions} countryCode={values.countryCode} cities={values.cities} onCountryChange={(v) => onChange((currentValues) => ({ ...currentValues, countryCode: v, cities: [] }))} onCitiesChange={(v) => update('cities', v)} disabled={disabled} />
+          <LocationSelector countries={countryOptions} countryCode={values.countryCode} cities={values.cities} onCountryChange={(v) => onChange((currentValues) => ({ ...currentValues, countryCode: v?.trim() || null, cities: [] }))} onCitiesChange={(v) => update('cities', v)} disabled={disabled} />
           <MultiSelectFilter label="Work modes" description="Choose workplace arrangements to include." options={workModes} values={values.workModes} onChange={(v) => update('workModes', v)} disabled={disabled} />
         </div>
         <div className="grid gap-6">
@@ -96,28 +99,38 @@ export function SearchJobFilters({
           <MultiSelectFilter label="Seniority levels" description="Select role levels to include." options={seniorityLevels} values={values.seniorityLevels} onChange={(v) => update('seniorityLevels', v)} disabled={disabled} maxSelections={3} />
         </div>
       </div>
-      <footer className="flex flex-col gap-3 border-t border-divider bg-muted/50 px-5 py-5 sm:flex-row sm:justify-end sm:px-6">
-        <span
-          className={`inline-flex w-full sm:w-auto ${
-            disabled || isSearching || !canSearchUsingPreferences
-              ? 'cursor-not-allowed'
-              : ''
-          }`}
-        >
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full sm:w-auto"
-            disabled={disabled || isSearching || !canSearchUsingPreferences}
-            onClick={onSearchUsingPreferences}
+      <footer className="flex flex-col gap-3 border-t border-divider bg-muted/50 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <p className="text-xs text-muted-foreground">
+          {!hasSearchTextFilters(values)
+            ? 'Add at least one job title, keyword, or skill above to search.'
+            : !hasSelectedPortals
+              ? 'Select at least one portal to search.'
+              : 'Ready to search.'}
+        </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
+        {showUsePreferences && (
+          <span
+            className={`inline-flex w-full sm:w-auto ${
+              disabled || isSearching || !canSearchUsingPreferences
+                ? 'cursor-not-allowed'
+                : ''
+            }`}
           >
-            Use my preferences
-          </Button>
-        </span>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full sm:w-auto"
+              disabled={disabled || isSearching || !canSearchUsingPreferences}
+              onClick={onSearchUsingPreferences}
+            >
+              Use my preferences
+            </Button>
+          </span>
+        )}
         <Button
           type="button"
           className="w-full sm:w-auto"
-          disabled={disabled || isSearching || !hasSelectedPortals || values.jobTitles.length === 0}
+          disabled={disabled || isSearching || !hasSelectedPortals || !hasSearchTextFilters(values)}
           onClick={onSearch}
         >
           {isSearching ? (
@@ -129,6 +142,7 @@ export function SearchJobFilters({
             'Search'
           )}
         </Button>
+        </div>
       </footer>
     </section>
   );

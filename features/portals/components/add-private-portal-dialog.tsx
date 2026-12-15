@@ -92,8 +92,8 @@ export function AddPrivatePortalDialog({
               <DialogTitle>Add a private career portal</DialogTitle>
               <DialogDescription>
                 Add a public company careers page to your private library. It
-                will not be published to the shared catalog. Supported ATS
-                links become searchable automatically.
+                will not be published to the shared catalog. Supported ATS links
+                become searchable automatically.
               </DialogDescription>
             </DialogHeader>
 
@@ -127,10 +127,12 @@ export function AddPrivatePortalDialog({
                   id={`${fieldId}-url-hint`}
                   className="text-xs leading-5 text-muted-foreground"
                 >
-                  We automatically recognize Greenhouse, Lever,
-                  SmartRecruiters, Workday, Oracle, Ashby, Recruitee,
-                  Workable, Teamtailor, Eightfold, and supported official
-                  feeds.
+                  We automatically recognize Greenhouse, Lever, SmartRecruiters,
+                  Workday, Oracle, Ashby, Recruitee, Workable, Teamtailor,
+                  Breezy HR, Pinpoint, Rippling, Personio, BambooHR, Dover,
+                  JazzHR, Jobvite, Manatal, Comeet, Eightfold, and supported
+                  official feeds, with structured-web fallback for public career
+                  pages.
                 </p>
               </div>
 
@@ -144,7 +146,7 @@ export function AddPrivatePortalDialog({
               )}
             </div>
 
-            <DialogFooter>
+            <DialogFooter className="flex-col! sm:flex-row!">
               <Button
                 type="button"
                 variant="cancel"

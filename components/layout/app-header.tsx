@@ -12,6 +12,13 @@ type AppHeaderProps = {
 };
 
 function getPageDetails(pathname: string) {
+  if (pathname === '/settings' || pathname.startsWith('/settings/')) {
+    return {
+      title: 'Settings',
+      description: 'Manage your profile name, password, and account security.',
+    };
+  }
+
   return (
     navigationItems.find(
       (item) =>

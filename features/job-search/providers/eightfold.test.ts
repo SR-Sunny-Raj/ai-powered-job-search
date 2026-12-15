@@ -89,31 +89,35 @@ describe('eightfoldJobProvider', () => {
     );
   });
 
-  it('fetches remaining pages concurrently and caps partial snapshots', async () => {
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        jsonResponse(searchResponse({ count: 205, id: 0 })),
-      );
+  it(
+    'fetches remaining pages sequentially and caps partial snapshots',
+    async () => {
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          jsonResponse(searchResponse({ count: 505, id: 0 })),
+        );
 
-    for (let start = 10; start < 200; start += 10) {
-      fetchMock.mockResolvedValueOnce(
-        jsonResponse(searchResponse({ count: 205, id: start })),
-      );
-    }
+      for (let start = 10; start < 500; start += 10) {
+        fetchMock.mockResolvedValueOnce(
+          jsonResponse(searchResponse({ count: 505, id: start })),
+        );
+      }
 
-    vi.stubGlobal('fetch', fetchMock);
+      vi.stubGlobal('fetch', fetchMock);
 
-    const result = await eightfoldJobProvider.fetchJobs({
-      providerKey: 'microsoft.com',
-      companyName: 'Microsoft',
-      signal: new AbortController().signal,
-    });
+      const result = await eightfoldJobProvider.fetchJobs({
+        providerKey: 'microsoft.com',
+        companyName: 'Microsoft',
+        signal: new AbortController().signal,
+      });
 
-    expect(result.jobs).toHaveLength(20);
-    expect(result.snapshotType).toBe('PARTIAL');
-    expect(fetchMock).toHaveBeenCalledTimes(20);
-  });
+      expect(result.jobs).toHaveLength(50);
+      expect(result.snapshotType).toBe('PARTIAL');
+      expect(fetchMock).toHaveBeenCalledTimes(50);
+    },
+    15_000,
+  );
 
   it('supports generic Eightfold tenant configurations', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
@@ -156,5 +160,26 @@ describe('eightfoldJobProvider', () => {
         'https://jobs.vodafone.com/api/pcsx/search?',
       ),
     ).toBe(true);
+  });
+
+  it('preserves first-page jobs when a later sequential page fails', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(searchResponse({ count: 20, id: 101 })),
+      )
+      .mockResolvedValueOnce(new Response('Forbidden', { status: 403 }));
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await eightfoldJobProvider.fetchJobs({
+      providerKey: 'microsoft.com',
+      companyName: 'Microsoft',
+      signal: new AbortController().signal,
+    });
+
+    expect(result.snapshotType).toBe('PARTIAL');
+    expect(result.jobs).toHaveLength(1);
+    expect(result.jobs[0]?.sourceJobId).toBe('101');
   });
 });

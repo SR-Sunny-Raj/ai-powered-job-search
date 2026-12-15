@@ -8,6 +8,7 @@ import {
   WorkMode,
 } from '@/app/generated/prisma/enums';
 import { auth } from '@/lib/auth/auth';
+import { hasConfiguredPreferences } from '@/features/job-search/matching/match-job-to-preferences';
 import { prisma } from '@/lib/db/prisma';
 import {
   getValidCityValues,
@@ -354,10 +355,23 @@ export async function saveJobPreferences(
     };
   }
 
-  if (jobTitles.values.length === 0) {
+  const candidatePreferences = {
+    jobTitles: jobTitles.values,
+    keywords: keywords.values,
+    skills: skills.values,
+    countryCode,
+    cities: cities.values,
+    workModes: workModes.values,
+    minExperienceYears: minExperienceYears.value,
+    maxExperienceYears: maxExperienceYears.value,
+    employmentTypes: employmentTypes.values,
+    seniorityLevels: seniorityLevels.values,
+  };
+
+  if (!hasConfiguredPreferences(candidatePreferences)) {
     return {
       ok: false,
-      message: 'Add at least one job title.',
+      message: 'Configure at least one preference filter before saving.',
     };
   }
 

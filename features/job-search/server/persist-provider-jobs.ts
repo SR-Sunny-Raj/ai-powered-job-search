@@ -6,7 +6,7 @@ import type {
   ProviderSnapshotType,
 } from '@/features/job-search/providers/types';
 
-const UPSERT_BATCH_SIZE = 25;
+const UPSERT_BATCH_SIZE = 15;
 const MAX_SOURCE_JOB_ID_LENGTH = 255;
 const MAX_TITLE_LENGTH = 500;
 const MAX_COMPANY_NAME_LENGTH = 300;
@@ -156,20 +156,6 @@ function normalizeProviderJob(
   };
 }
 
-function requireUniqueSourceJobIds(jobs: NormalizedProviderJob[]) {
-  const sourceJobIds = new Set<string>();
-
-  for (const job of jobs) {
-    if (sourceJobIds.has(job.sourceJobId)) {
-      throw new JobPersistenceError(
-        `The provider returned duplicate source job ID "${job.sourceJobId}".`,
-      );
-    }
-
-    sourceJobIds.add(job.sourceJobId);
-  }
-}
-
 function splitIntoBatches<T>(values: T[], batchSize: number) {
   const batches: T[][] = [];
 
@@ -209,17 +195,36 @@ export async function persistProviderJobs({
     throw new JobPersistenceError('The career portal no longer exists.');
   }
 
-  const jobs = inputJobs.map(normalizeProviderJob);
+  const normalizedRawJobs: NormalizedProviderJob[] = [];
+  const seenSourceJobIds = new Set<string>();
 
-  requireUniqueSourceJobIds(jobs);
+  for (const rawJob of inputJobs) {
+    try {
+      const normalized = normalizeProviderJob({
+        ...rawJob,
+        sourceJobId: rawJob.sourceJobId.trim().slice(0, MAX_SOURCE_JOB_ID_LENGTH),
+        title: rawJob.title.trim().slice(0, MAX_TITLE_LENGTH),
+        companyName: rawJob.companyName.trim().slice(0, MAX_COMPANY_NAME_LENGTH),
+      });
+
+      if (!seenSourceJobIds.has(normalized.sourceJobId)) {
+        seenSourceJobIds.add(normalized.sourceJobId);
+        normalizedRawJobs.push(normalized);
+      }
+    } catch {
+      // Skip individual malformed jobs instead of failing the entire portal persistence.
+    }
+  }
+
+  const jobs = normalizedRawJobs;
 
   const persistedJobs: Array<{
     id: string;
     sourceJobId: string;
   }> = [];
 
-  for (const batch of splitIntoBatches(jobs, UPSERT_BATCH_SIZE)) {
-    const batchResults = await prisma.$transaction(
+  async function upsertBatch(batch: NormalizedProviderJob[]) {
+    return prisma.$transaction(
       batch.map((job) =>
         prisma.jobPosting.upsert({
           where: {
@@ -280,8 +285,26 @@ export async function persistProviderJobs({
         }),
       ),
     );
+  }
 
-    persistedJobs.push(...batchResults);
+  for (const batch of splitIntoBatches(jobs, UPSERT_BATCH_SIZE)) {
+    try {
+      const batchResults = await upsertBatch(batch);
+      persistedJobs.push(...batchResults);
+    } catch {
+      // Retry smaller sub-batches so a transient Neon transaction timeout does not fail the portal.
+      for (const subBatch of splitIntoBatches(batch, 5)) {
+        try {
+          const subResults = await upsertBatch(subBatch);
+          persistedJobs.push(...subResults);
+        } catch (subError) {
+          console.error(
+            `Skipped failing persistence sub-batch for portal ${portalId}:`,
+            subError,
+          );
+        }
+      }
+    }
   }
 
   let closedJobCount = 0;

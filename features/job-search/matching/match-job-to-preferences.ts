@@ -1,26 +1,15 @@
-import type {
-  EmploymentType,
-  SeniorityLevel,
-  WorkMode,
-} from '@/app/generated/prisma/enums';
+import { Country } from 'country-state-city';
 import type { NormalizedProviderJob } from '@/features/job-search/providers/types';
+import {
+  hasConfiguredPreferences,
+  type JobPreferenceSnapshot,
+} from '@/features/job-search/matching/has-configured-preferences';
+
+export { hasConfiguredPreferences, type JobPreferenceSnapshot };
 
 export const MINIMUM_JOB_MATCH_SCORE = 35;
 export const NO_TEXT_MATCH_REJECTION =
   'The job does not match any preferred title, keyword, or skill.';
-
-export type JobPreferenceSnapshot = {
-  jobTitles: string[];
-  keywords: string[];
-  skills: string[];
-  countryCode: string | null;
-  cities: string[];
-  workModes: WorkMode[];
-  minExperienceYears: number | null;
-  maxExperienceYears: number | null;
-  employmentTypes: EmploymentType[];
-  seniorityLevels: SeniorityLevel[];
-};
 
 export type JobMatchResult = {
   matches: boolean;
@@ -147,19 +136,107 @@ function rangesOverlap(
   );
 }
 
-function hasConfiguredPreferences(preferences: JobPreferenceSnapshot) {
-  return (
-    preferences.jobTitles.length > 0 ||
-    preferences.keywords.length > 0 ||
-    preferences.skills.length > 0 ||
-    preferences.countryCode !== null ||
-    preferences.cities.length > 0 ||
-    preferences.workModes.length > 0 ||
-    preferences.minExperienceYears !== null ||
-    preferences.maxExperienceYears !== null ||
-    preferences.employmentTypes.length > 0 ||
-    preferences.seniorityLevels.length > 0
-  );
+const AMBIGUOUS_COUNTRY_NAMES = new Set([
+  'georgia',
+  'jersey',
+  'jordan',
+]);
+
+const COUNTRY_TERM_ENTRIES: Array<{ term: string; code: string }> = (() => {
+  const entries: Array<{ term: string; code: string }> = [
+    { term: 'usa', code: 'US' },
+    { term: 'united states', code: 'US' },
+    { term: 'united states of america', code: 'US' },
+    { term: 'uk', code: 'GB' },
+    { term: 'united kingdom', code: 'GB' },
+    { term: 'england', code: 'GB' },
+    { term: 'scotland', code: 'GB' },
+    { term: 'wales', code: 'GB' },
+    { term: 'london', code: 'GB' },
+    { term: 'india', code: 'IN' },
+    { term: 'bharat', code: 'IN' },
+    { term: 'bengaluru', code: 'IN' },
+    { term: 'bangalore', code: 'IN' },
+    { term: 'hyderabad', code: 'IN' },
+    { term: 'pune', code: 'IN' },
+    { term: 'mumbai', code: 'IN' },
+    { term: 'chennai', code: 'IN' },
+    { term: 'gurugram', code: 'IN' },
+    { term: 'gurgaon', code: 'IN' },
+    { term: 'noida', code: 'IN' },
+    { term: 'kolkata', code: 'IN' },
+    { term: 'new delhi', code: 'IN' },
+    { term: 'uae', code: 'AE' },
+    { term: 'united arab emirates', code: 'AE' },
+    { term: 'dubai', code: 'AE' },
+    { term: 'abu dhabi', code: 'AE' },
+    { term: 'deutschland', code: 'DE' },
+    { term: 'berlin', code: 'DE' },
+    { term: 'munich', code: 'DE' },
+    { term: 'toronto', code: 'CA' },
+    { term: 'vancouver', code: 'CA' },
+    { term: 'montreal', code: 'CA' },
+    { term: 'sydney', code: 'AU' },
+    { term: 'melbourne', code: 'AU' },
+    { term: 'holland', code: 'NL' },
+    { term: 'amsterdam', code: 'NL' },
+    { term: 'dublin', code: 'IE' },
+    { term: 'paris', code: 'FR' },
+    { term: 'tokyo', code: 'JP' },
+    { term: 'warsaw', code: 'PL' },
+    { term: 'krakow', code: 'PL' },
+  ];
+
+  for (const country of Country.getAllCountries()) {
+    const normalizedName = normalizeText(country.name);
+
+    if (
+      normalizedName.length >= 4 &&
+      !AMBIGUOUS_COUNTRY_NAMES.has(normalizedName)
+    ) {
+      entries.push({
+        term: normalizedName,
+        code: country.isoCode.toUpperCase(),
+      });
+    }
+  }
+
+  return entries;
+})();
+
+const US_STATE_ABBREV_PATTERN =
+  /,\s*(?:CA|NY|TX|WA|MA|IL|GA|CO|NC|VA|NJ|PA|FL|AZ|OR|UT)(?:\b|$)/;
+
+function inferCountryCodesFromLocation(
+  locationText: string | null,
+  cities: string[],
+): Set<string> {
+  const codes = new Set<string>();
+  const combinedRaw = [locationText, ...cities].filter(Boolean).join(', ');
+
+  if (!combinedRaw.trim()) {
+    return codes;
+  }
+
+  if (locationText && US_STATE_ABBREV_PATTERN.test(locationText)) {
+    codes.add('US');
+  }
+
+  const normalized = normalizeText(combinedRaw);
+
+  if (!normalized) {
+    return codes;
+  }
+
+  const padded = ` ${normalized} `;
+
+  for (const entry of COUNTRY_TERM_ENTRIES) {
+    if (padded.includes(` ${entry.term} `)) {
+      codes.add(entry.code);
+    }
+  }
+
+  return codes;
 }
 
 export function matchJobToPreferences(
@@ -184,12 +261,24 @@ export function matchJobToPreferences(
   const normalizedJobCountryCode =
     job.countryCode?.trim().toUpperCase() ?? null;
 
-  if (
-    normalizedCountryCode &&
-    normalizedJobCountryCode &&
-    normalizedCountryCode !== normalizedJobCountryCode
-  ) {
-    rejectedBy.push('The job is in a different country.');
+  if (normalizedCountryCode) {
+    if (normalizedJobCountryCode) {
+      if (normalizedCountryCode !== normalizedJobCountryCode) {
+        rejectedBy.push('The job is in a different country.');
+      }
+    } else {
+      const inferredCountryCodes = inferCountryCodesFromLocation(
+        job.locationText,
+        job.cities,
+      );
+
+      if (
+        inferredCountryCodes.size > 0 &&
+        !inferredCountryCodes.has(normalizedCountryCode)
+      ) {
+        rejectedBy.push('The job is in a different country.');
+      }
+    }
   }
 
   const preferredCities = normalizeValues(preferences.cities);
@@ -424,7 +513,9 @@ export function matchJobToPreferences(
   const score =
     availableWeight > 0
       ? Math.round((earnedWeight / availableWeight) * 100)
-      : 0;
+      : rejectedBy.length === 0
+        ? 100
+        : 0;
 
   return {
     matches: rejectedBy.length === 0 && score >= minimumScore,

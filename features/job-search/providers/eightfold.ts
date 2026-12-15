@@ -4,6 +4,7 @@ import {
   PortalProvider,
   WorkMode,
 } from '@/app/generated/prisma/enums';
+import { parseRetryAfterMs, retryProviderOperation } from './provider-retry';
 import {
   ProviderAdapterError,
   type FetchProviderJobsInput,
@@ -13,8 +14,8 @@ import {
 } from '@/features/job-search/providers/types';
 
 const PAGE_SIZE = 10;
-const MAX_POSTINGS = 200;
-const PAGE_CONCURRENCY = 5;
+const MAX_POSTINGS = 500;
+const PAGE_DELAY_MS = 100;
 
 type EightfoldPosting = {
   id: string;
@@ -164,35 +165,40 @@ function normalizePosting(
   posting: EightfoldPosting,
   companyName: string,
   configuration: EightfoldConfiguration,
-): NormalizedProviderJob {
+  isIndiaFiltered: boolean,
+): NormalizedProviderJob | null {
   const publishedAt =
     posting.postedTimestamp === null
       ? null
       : new Date(posting.postedTimestamp * 1_000);
 
   if (publishedAt && Number.isNaN(publishedAt.getTime())) {
-    throw new ProviderAdapterError({
-      code: 'INVALID_RESPONSE',
-      message: 'Eightfold returned an invalid posting date.',
-      retryable: false,
-    });
+    return null;
   }
 
   const cities = posting.standardizedLocations
     .map((location) => location.split(',')[0]?.trim())
     .filter((city): city is string => Boolean(city));
-  const applicationUrl = new URL(
-    posting.positionUrl,
-    `https://${configuration.host}`,
-  );
 
-  if (applicationUrl.origin !== `https://${configuration.host}`) {
-    throw new ProviderAdapterError({
-      code: 'INVALID_RESPONSE',
-      message: 'Eightfold returned an invalid application URL.',
-      retryable: false,
-    });
+  let applicationUrl: URL;
+
+  try {
+    applicationUrl = new URL(
+      posting.positionUrl,
+      `https://${configuration.host}`,
+    );
+  } catch {
+    return null;
   }
+
+  if (applicationUrl.protocol !== 'https:') {
+    return null;
+  }
+
+  const locationText = posting.locations.join(' / ') || null;
+  const hasIndiaLocation =
+    isIndiaFiltered ||
+    Boolean(locationText && /\bindia\b/i.test(locationText));
 
   return {
     sourceJobId: posting.id,
@@ -200,8 +206,8 @@ function normalizePosting(
     companyName,
     department: posting.department,
     descriptionText: null,
-    locationText: posting.locations.join(' / ') || null,
-    countryCode: 'IN',
+    locationText,
+    countryCode: hasIndiaLocation ? 'IN' : null,
     cities: [...new Set(cities)],
     workMode: normalizeWorkMode(posting.workLocationOption),
     employmentType: null,
@@ -214,21 +220,43 @@ function normalizePosting(
   };
 }
 
-async function fetchPage({
+function waitForPageDelay(ms: number, signal: AbortSignal) {
+  if (signal.aborted) {
+    return Promise.resolve();
+  }
+
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function fetchPageOnce({
   host,
   domain,
+  location,
   start,
   signal,
 }: {
   host: string;
   domain: string;
+  location: string;
   start: number;
   signal: AbortSignal;
 }) {
   const searchParams = new URLSearchParams({
     domain,
     query: '',
-    location: 'India',
+    location,
     start: String(start),
   });
   let response: Response;
@@ -239,6 +267,10 @@ async function fetchPage({
       {
         headers: {
           Accept: 'application/json',
+          'Accept-Language': 'en-US,en;q=0.9',
+          Referer: `https://${host}/careers`,
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
         },
         cache: 'no-store',
         signal,
@@ -277,6 +309,9 @@ async function fetchPage({
       message: 'Eightfold temporarily rate-limited this request.',
       retryable: true,
       status: response.status,
+      retryAfterMs: parseRetryAfterMs(
+        response.headers.get('retry-after'),
+      ),
     });
   }
 
@@ -307,57 +342,89 @@ async function fetchPage({
   return parseSearchResponse(payload);
 }
 
+function fetchPage(input: {
+  host: string;
+  domain: string;
+  location: string;
+  start: number;
+  signal: AbortSignal;
+}) {
+  return retryProviderOperation({
+    operation: () => fetchPageOnce(input),
+    signal: input.signal,
+  });
+}
+
 async function fetchEightfoldJobs({
   providerKey,
   companyName,
   signal,
 }: FetchProviderJobsInput): Promise<ProviderFetchResult> {
   const configuration = requireConfiguration(providerKey);
-  const firstPage = await fetchPage({
+  let location = 'India';
+  let firstPage = await fetchPage({
     ...configuration,
+    location,
     start: 0,
     signal,
   });
+
+  if (firstPage.count === 0 && firstPage.positions.length === 0) {
+    location = '';
+    firstPage = await fetchPage({
+      ...configuration,
+      location,
+      start: 0,
+      signal,
+    });
+  }
+
   const targetCount = Math.min(firstPage.count, MAX_POSTINGS);
   const postingsById = new Map(
     firstPage.positions.map((position) => [position.id, position]),
   );
-  const starts: number[] = [];
 
   for (let start = PAGE_SIZE; start < targetCount; start += PAGE_SIZE) {
-    starts.push(start);
+    if (signal.aborted) {
+      break;
+    }
+
+    await waitForPageDelay(PAGE_DELAY_MS, signal);
+
+    if (signal.aborted) {
+      break;
+    }
+
+    try {
+      const page = await fetchPage({
+        ...configuration,
+        location,
+        start,
+        signal,
+      });
+
+      for (const posting of page.positions) {
+        postingsById.set(posting.id, posting);
+      }
+
+      if (page.positions.length === 0) {
+        break;
+      }
+    } catch {
+      // Preserve jobs already fetched from earlier pages if a later page is rate-limited or fails.
+      break;
+    }
   }
 
-  let nextIndex = 0;
-  const workers = Array.from(
-    {
-      length: Math.min(PAGE_CONCURRENCY, starts.length),
-    },
-    async () => {
-      while (nextIndex < starts.length) {
-        const currentIndex = nextIndex;
-        nextIndex += 1;
-        const page = await fetchPage({
-          ...configuration,
-          start: starts[currentIndex],
-          signal,
-        });
-
-        for (const posting of page.positions) {
-          postingsById.set(posting.id, posting);
-        }
-      }
-    },
-  );
-
-  await Promise.all(workers);
+  const normalizedJobs = [...postingsById.values()]
+    .slice(0, targetCount)
+    .map((posting) =>
+      normalizePosting(posting, companyName, configuration, location === 'India'),
+    )
+    .filter((job): job is NormalizedProviderJob => job !== null);
 
   return {
-    jobs: [...postingsById.values()]
-      .slice(0, targetCount)
-      .map((posting) =>
-        normalizePosting(posting, companyName, configuration),
-      ),
+    jobs: normalizedJobs,
     snapshotType:
       postingsById.size >= firstPage.count &&
       firstPage.count <= MAX_POSTINGS

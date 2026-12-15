@@ -35,6 +35,7 @@ export type JobSearchProgressResponse = {
     status: PortalSearchRunStatus;
     attemptCount: number;
     jobsFound: number;
+    matchedJobsCount?: number;
     errorCode: string | null;
     errorMessage: string | null;
     startedAt: string | null;
@@ -42,6 +43,7 @@ export type JobSearchProgressResponse = {
   }>;
   results: Array<{
     id: string;
+    portalId?: string;
     title: string;
     companyName: string;
     department: string | null;

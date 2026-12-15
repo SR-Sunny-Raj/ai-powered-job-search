@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('server-only', () => ({}));
+
 import { PortalProvider } from '@/app/generated/prisma/enums';
-import { fetchProviderJobsWithRetry } from './fetch-provider-jobs';
+import {
+  fetchProviderJobsWithFallback,
+  fetchProviderJobsWithRetry,
+} from './fetch-provider-jobs';
 import {
   ProviderAdapterError,
   type JobProviderAdapter,
@@ -64,5 +70,50 @@ describe('fetchProviderJobsWithRetry', () => {
       ),
     ).rejects.toBe(error);
     expect(fetchJobs).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('fetchProviderJobsWithFallback', () => {
+  it('falls back to structured web when the primary ATS adapter fails', async () => {
+    const primaryFetch = vi
+      .fn<JobProviderAdapter['fetchJobs']>()
+      .mockRejectedValue(
+        new ProviderAdapterError({
+          code: 'UPSTREAM_UNAVAILABLE',
+          message: 'Workday unavailable',
+          retryable: false,
+        }),
+      );
+    const fallbackFetch = vi
+      .fn<JobProviderAdapter['fetchJobs']>()
+      .mockResolvedValue({
+        jobs: [],
+        snapshotType: 'PARTIAL',
+      });
+
+    const response = await fetchProviderJobsWithFallback(
+      {
+        provider: PortalProvider.WORKDAY,
+        fetchJobs: primaryFetch,
+      },
+      {
+        providerKey: 'example|wd5|External',
+        companyName: 'Example',
+        signal: new AbortController().signal,
+        fallbackUrl: 'https://example.wd5.myworkdayjobs.com/External',
+        fallbackAdapter: {
+          provider: PortalProvider.STRUCTURED_WEB,
+          fetchJobs: fallbackFetch,
+        },
+      },
+    );
+
+    expect(response.usedFallback).toBe(true);
+    expect(response.result.snapshotType).toBe('PARTIAL');
+    expect(fallbackFetch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerKey: 'https://example.wd5.myworkdayjobs.com/External',
+      }),
+    );
   });
 });

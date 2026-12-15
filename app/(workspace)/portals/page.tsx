@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { Building2 } from 'lucide-react';
 import {
   GuestPortals,
   type GuestCatalogPortal,
@@ -107,38 +108,67 @@ async function AuthenticatedPortals({
   userId: string;
   searchQuery: string;
 }) {
-  const portals = await prisma.careerPortal.findMany({
-    where: {
-      OR: [
-        { companyId: { not: null } },
-        { privatePortalEntries: { some: { userId } } },
-        { follows: { some: { userId } } },
-      ],
-    },
-    select: {
-      id: true,
-      canonicalUrl: true,
-      status: true,
-      company: { select: { name: true, category: true } },
-      privatePortalEntries: {
+  const [catalogPortals, privatePortals, follows, quickSearchSelections] =
+    await Promise.all([
+      prisma.careerPortal.findMany({
+        where: { companyId: { not: null } },
+        select: {
+          id: true,
+          canonicalUrl: true,
+          status: true,
+          company: { select: { name: true, category: true } },
+        },
+      }),
+      prisma.privatePortalEntry.findMany({
         where: { userId },
-        select: { companyName: true },
-      },
-      follows: { where: { userId }, select: { userId: true } },
-      quickSearchSelections: {
+        select: {
+          portalId: true,
+          companyName: true,
+          portal: {
+            select: {
+              id: true,
+              canonicalUrl: true,
+              status: true,
+              company: { select: { name: true, category: true } },
+            },
+          },
+        },
+      }),
+      prisma.portalFollow.findMany({
         where: { userId },
-        select: { userId: true },
-      },
-    },
-  });
-  const rows = portals
+        select: { portalId: true },
+      }),
+      prisma.quickSearchPortal.findMany({
+        where: { userId },
+        select: { portalId: true },
+      }),
+    ]);
+
+  const followedIds = new Set(follows.map((follow) => follow.portalId));
+  const quickSearchIds = new Set(
+    quickSearchSelections.map((selection) => selection.portalId),
+  );
+  const privateNameByPortalId = new Map(
+    privatePortals.map((entry) => [entry.portalId, entry.companyName]),
+  );
+  const portalMap = new Map(
+    catalogPortals.map((portal) => [portal.id, portal]),
+  );
+
+  for (const entry of privatePortals) {
+    if (!portalMap.has(entry.portal.id)) {
+      portalMap.set(entry.portal.id, entry.portal);
+    }
+  }
+
+  const rows = [...portalMap.values()]
     .map((portal) => {
-      const privateEntry = portal.privatePortalEntries[0];
+      const privateLabel = privateNameByPortalId.get(portal.id);
 
       return {
         id: portal.id,
         name:
-          privateEntry?.companyName ??
+          privateLabel ??
           portal.company?.name ??
           new URL(portal.canonicalUrl).hostname,
         url: portal.canonicalUrl,
@@ -146,11 +176,11 @@ async function AuthenticatedPortals({
           portal.company?.category.toLowerCase().replaceAll('_', ' ') ??
           'Unclassified',
         status: portal.status.toLowerCase().replaceAll('_', ' '),
-        following: portal.follows.length > 0,
-        quickSearchSelected: portal.quickSearchSelections.length > 0,
-        isPrivate: Boolean(privateEntry),
+        following: followedIds.has(portal.id),
+        quickSearchSelected: quickSearchIds.has(portal.id),
+        isPrivate: privateLabel !== undefined,
         privateLabel:
-          privateEntry?.companyName ??
+          privateLabel ??
           portal.company?.name ??
           new URL(portal.canonicalUrl).hostname,
       };
@@ -172,16 +202,17 @@ async function AuthenticatedPortals({
         row.name.toLocaleLowerCase().includes(searchQuery.toLocaleLowerCase()),
       )
     : rows;
-  const quickSearchCount = rows.filter(
-    (row) => row.quickSearchSelected,
-  ).length;
+  const quickSearchCount = rows.filter((row) => row.quickSearchSelected).length;
   const quickSearchLimitReached = quickSearchCount >= 10;
 
   return (
     <div className="mx-auto w-full max-w-6xl">
       <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-sm font-semibold text-mustard">Portal Library</p>
+          <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-mustard">
+            <Building2 className="size-4" aria-hidden="true" />
+            Portal Library
+          </p>
           <h2 className="mt-1 text-xl font-semibold tracking-tight">
             Choose where your search looks
           </h2>
@@ -274,7 +305,7 @@ async function AuthenticatedPortals({
                       </tr>
                     </thead>
                     <tbody>
-                    {group.map((row) => (
+                      {group.map((row) => (
                         <tr
                           key={row.id}
                           className="border-t border-divider first:border-t-0"
@@ -296,9 +327,7 @@ async function AuthenticatedPortals({
                             </PortalBadge>
                           </td>
                           <td className="px-5 py-4">
-                            <PortalBadge
-                              tone={getPortalStatusTone(row.status)}
-                            >
+                            <PortalBadge tone={getPortalStatusTone(row.status)}>
                               {row.status}
                             </PortalBadge>
                           </td>
@@ -362,9 +391,7 @@ async function AuthenticatedPortals({
                         />
                       </div>
                       <div className="mt-4 flex flex-wrap gap-2.5">
-                        <PortalBadge
-                          tone={getPortalCategoryTone(row.category)}
-                        >
+                        <PortalBadge tone={getPortalCategoryTone(row.category)}>
                           {row.category}
                         </PortalBadge>
                         <PortalBadge tone={getPortalStatusTone(row.status)}>

@@ -7,7 +7,7 @@ import type { JobPreferencesInput } from '@/features/job-preferences/server/acti
 import type { JobSearchProgressResponse } from '@/features/job-search/types';
 
 export const GUEST_WORKSPACE_VERSION = 1 as const;
-export const GUEST_PORTAL_SEARCH_LIMIT = 5;
+export const GUEST_PORTAL_SEARCH_LIMIT = 15;
 export const GUEST_CUSTOM_PORTAL_LIMIT = 25;
 
 export type GuestCustomPortal = {

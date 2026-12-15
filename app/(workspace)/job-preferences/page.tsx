@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowRight, FileText, LockKeyhole } from 'lucide-react';
+import { ArrowRight, FileText, LockKeyhole, SlidersHorizontal } from 'lucide-react';
 import { JobPreferencesForm } from '@/features/job-preferences/components/job-preferences-form';
 import type { JobPreferencesInput } from '@/features/job-preferences/server/actions';
 import { getWorkspaceViewer } from '@/lib/auth/get-workspace-viewer';
@@ -61,10 +61,7 @@ export default async function JobPreferencesPage() {
         keywords: preferences.keywords,
         skills: preferences.skills,
         countryCode: savedCountryCode,
-        cities: normalizeStoredCityValues(
-          savedCountryCode,
-          preferences.cities,
-        ),
+        cities: normalizeStoredCityValues(savedCountryCode, preferences.cities),
         workModes: preferences.workModes,
         minExperienceYears: preferences.minExperienceYears,
         maxExperienceYears: preferences.maxExperienceYears,
@@ -135,7 +132,10 @@ function JobPreferencesLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="mx-auto w-full max-w-6xl">
       <header className="mb-8">
-        <p className="text-sm font-semibold text-mustard">Job Preferences</p>
+        <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-mustard">
+          <SlidersHorizontal className="size-4" aria-hidden="true" />
+          Job Preferences
+        </p>
 
         <h2 className="mt-1 text-xl font-semibold tracking-tight">
           Define your ideal job search

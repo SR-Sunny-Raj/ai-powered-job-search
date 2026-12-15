@@ -181,4 +181,38 @@ describe('matchJobToPreferences', () => {
       rejectedBy: ['No job preferences are configured.'],
     });
   });
+
+  it('rejects jobs from another country inferred from locationText when countryCode is null', () => {
+    const result = matchJobToPreferences(
+      createJob({
+        countryCode: null,
+        locationText: 'San Francisco, CA, United States',
+        cities: [],
+      }),
+      createPreferences({
+        countryCode: 'IN',
+        cities: [],
+      }),
+    );
+
+    expect(result.matches).toBe(false);
+    expect(result.rejectedBy).toContain('The job is in a different country.');
+  });
+
+  it('allows jobs when no country can be found in countryCode or locationText', () => {
+    const result = matchJobToPreferences(
+      createJob({
+        countryCode: null,
+        locationText: 'Remote',
+        cities: [],
+      }),
+      createPreferences({
+        countryCode: 'IN',
+        cities: [],
+      }),
+    );
+
+    expect(result.matches).toBe(true);
+    expect(result.rejectedBy).toEqual([]);
+  });
 });

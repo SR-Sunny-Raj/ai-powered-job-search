@@ -1,5 +1,6 @@
+import Image from 'next/image';
 import type { ReactNode } from 'react';
-import { BriefcaseBusiness, Flame, Search, ShieldCheck } from 'lucide-react';
+import { BriefcaseBusiness, Search, ShieldCheck } from 'lucide-react';
 
 type AuthShellProps = {
   title: string;
@@ -47,9 +48,13 @@ export function AuthShell({
         />
 
         <div className="relative z-10 flex items-center gap-3">
-          <div className="flex size-11 items-center justify-center rounded-xl bg-primary text-white shadow-lg shadow-primary/20">
-            <Flame className="size-5" aria-hidden="true" />
-          </div>
+          <Image
+            src="/ai-job-search-1.png"
+            alt="AI Powered Job Search"
+            width={44}
+            height={44}
+            className="size-11 shrink-0 object-contain drop-shadow-[0_8px_14px_rgba(194,65,12,0.35)]"
+          />
 
           <div>
             <p className="font-semibold tracking-tight">AI Powered</p>
@@ -105,9 +110,13 @@ export function AuthShell({
       <section className="flex min-h-dvh items-start justify-center px-4 py-6 sm:px-6 lg:h-dvh lg:min-h-0 lg:overflow-y-auto lg:px-8 lg:py-6">
         <div className="my-auto w-full max-w-lg">
           <div className="mb-6 flex items-center justify-center gap-3 lg:hidden">
-            <div className="flex size-10 items-center justify-center rounded-xl bg-primary text-white shadow-lg shadow-primary/20">
-              <Flame className="size-5" aria-hidden="true" />
-            </div>
+            <Image
+              src="/ai-job-search-1.png"
+              alt="AI Powered Job Search"
+              width={40}
+              height={40}
+              className="size-10 shrink-0 object-contain drop-shadow-[0_8px_14px_rgba(194,65,12,0.35)]"
+            />
 
             <div>
               <p className="text-lg font-semibold tracking-tight text-foreground">

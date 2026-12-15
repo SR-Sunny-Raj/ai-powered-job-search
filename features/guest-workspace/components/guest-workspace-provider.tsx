@@ -51,6 +51,10 @@ type GuestWorkspaceContextValue = {
   removeCustomPortal: (portalId: string) => GuestWorkspaceMutationResult;
   toggleCatalogPortal: (portalId: string) => GuestWorkspaceMutationResult;
   toggleCustomPortal: (portalId: string) => GuestWorkspaceMutationResult;
+  setSelectedPortals: (
+    catalogPortalIds: string[],
+    customPortalIds: string[],
+  ) => GuestWorkspaceMutationResult;
   saveGuestJob: (job: Omit<GuestSavedJob, 'savedAt'>) => GuestWorkspaceMutationResult;
   removeGuestSavedJob: (jobId: string) => GuestWorkspaceMutationResult;
   updateGuestSearchSession: (
@@ -446,6 +450,38 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
     [commitWorkspace, selectedPortalCount, workspace],
   );
 
+  const setSelectedPortals = useCallback(
+    (
+      catalogPortalIds: string[],
+      customPortalIds: string[],
+    ): GuestWorkspaceMutationResult => {
+      const validCustomIds = new Set(
+        workspace.customPortals.map((portal) => portal.id),
+      );
+      const uniqueCatalogIds = [...new Set(catalogPortalIds)];
+      const uniqueCustomIds = [...new Set(customPortalIds)].filter((id) =>
+        validCustomIds.has(id),
+      );
+
+      if (
+        uniqueCatalogIds.length + uniqueCustomIds.length >
+        GUEST_PORTAL_SEARCH_LIMIT
+      ) {
+        return {
+          ok: false,
+          message: `Guests can select up to ${GUEST_PORTAL_SEARCH_LIMIT} portals for one search.`,
+        };
+      }
+
+      return commitWorkspace({
+        ...workspace,
+        selectedCatalogPortalIds: uniqueCatalogIds,
+        selectedCustomPortalIds: uniqueCustomIds,
+      });
+    },
+    [commitWorkspace, workspace],
+  );
+
   const saveGuestJob = useCallback(
     (job: Omit<GuestSavedJob, 'savedAt'>): GuestWorkspaceMutationResult => {
       const savedJobs = workspace.savedJobs ?? [];
@@ -486,12 +522,20 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
     (
       filters: JobPreferencesInput,
       progress: JobSearchProgressResponse | null,
-    ): GuestWorkspaceMutationResult =>
-      commitWorkspace({
+    ): GuestWorkspaceMutationResult => {
+      if (
+        workspace.searchFilters === filters &&
+        workspace.searchProgress === progress
+      ) {
+        return { ok: true };
+      }
+
+      return commitWorkspace({
         ...workspace,
         searchFilters: filters,
         searchProgress: progress,
-      }),
+      });
+    },
     [commitWorkspace, workspace],
   );
 
@@ -511,6 +555,7 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       removeCustomPortal,
       toggleCatalogPortal,
       toggleCustomPortal,
+      setSelectedPortals,
       saveGuestJob,
       removeGuestSavedJob,
       updateGuestSearchSession,
@@ -528,6 +573,7 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       updateGuestSearchSession,
       toggleCatalogPortal,
       toggleCustomPortal,
+      setSelectedPortals,
       updateCustomPortal,
       workspace,
     ],

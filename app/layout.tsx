@@ -19,6 +19,11 @@ export const metadata: Metadata = {
   },
   description:
     'Build a focused job search across trusted career portals, save opportunities, and receive personalized job updates.',
+  icons: {
+    icon: '/ai-job-search-1.png',
+    shortcut: '/ai-job-search-1.png',
+    apple: '/ai-job-search-1.png',
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {

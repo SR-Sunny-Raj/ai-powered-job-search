@@ -1,6 +1,7 @@
 import 'server-only';
 
 import {
+  hasConfiguredPreferences,
   matchJobToPreferences,
   type JobPreferenceSnapshot,
 } from '@/features/job-search/matching/match-job-to-preferences';
@@ -8,17 +9,19 @@ import {
   getJobProviderAdapter,
   hasJobProviderAdapter,
 } from '@/features/job-search/providers';
-import { fetchProviderJobsWithRetry } from '@/features/job-search/providers/fetch-provider-jobs';
+import { fetchProviderJobsWithFallback } from '@/features/job-search/providers/fetch-provider-jobs';
 import type { NormalizedProviderJob } from '@/features/job-search/providers/types';
+import { DEFAULT_MAILING_PREFERENCES } from '@/features/mailing-preferences/constants';
 import { persistProviderJobs } from '@/features/job-search/server/persist-provider-jobs';
 import { prisma } from '@/lib/db/prisma';
 import { sendJobMatchDigestEmail } from '@/lib/email/send-job-match-digest-email';
 import { SEARCHABLE_PORTAL_STATUSES } from '@/lib/portals/is-searchable-portal-status';
 
-const PORTAL_CONCURRENCY_LIMIT = 2;
-const PROVIDER_TIMEOUT_MS = 30_000;
+const PORTAL_CONCURRENCY_LIMIT = 4;
+const PROVIDER_TIMEOUT_MS = 180_000;
 const MATCH_WRITE_BATCH_SIZE = 25;
-const EMAIL_MATCH_LIMIT = 10;
+const EMAIL_MATCH_LIMIT = 20;
+const WEEKLY_DIGEST_INTERVAL_MS = 6.5 * 24 * 60 * 60 * 1000;
 
 type PortalDiscoveryFailure = {
   portalId: string;
@@ -216,6 +219,15 @@ async function sendPendingMatchEmails(userIds: Set<string>) {
       id: true,
       name: true,
       email: true,
+      mailingPreference: {
+        select: {
+          enabled: true,
+          frequency: true,
+          minMatchScore: true,
+          maxJobsPerDigest: true,
+          lastDigestSentAt: true,
+        },
+      },
       jobMatches: {
         where: {
           emailedAt: null,
@@ -256,6 +268,30 @@ async function sendPendingMatchEmails(userIds: Set<string>) {
   let emailFailureCount = 0;
 
   for (const user of users) {
+    const mailingPreference =
+      user.mailingPreference ?? DEFAULT_MAILING_PREFERENCES;
+
+    if (!mailingPreference.enabled) {
+      continue;
+    }
+
+    if (
+      mailingPreference.frequency === 'WEEKLY' &&
+      user.mailingPreference?.lastDigestSentAt &&
+      Date.now() - user.mailingPreference.lastDigestSentAt.getTime() <
+        WEEKLY_DIGEST_INTERVAL_MS
+    ) {
+      continue;
+    }
+
+    const eligibleMatches = user.jobMatches
+      .filter((match) => match.matchScore >= mailingPreference.minMatchScore)
+      .slice(0, mailingPreference.maxJobsPerDigest);
+
+    if (eligibleMatches.length === 0) {
+      continue;
+    }
+
     if (!dashboardUrl) {
       console.error(
         `Could not email job matches to user ${user.id}: BETTER_AUTH_URL is missing.`,
@@ -269,7 +305,7 @@ async function sendPendingMatchEmails(userIds: Set<string>) {
         to: user.email,
         name: user.name,
         dashboardUrl,
-        matches: user.jobMatches.map((match) => ({
+        matches: eligibleMatches.map((match) => ({
           title: match.job.title,
           companyName: match.job.companyName,
           locationText: match.job.locationText,
@@ -278,18 +314,38 @@ async function sendPendingMatchEmails(userIds: Set<string>) {
         })),
       });
 
-      await prisma.userJobMatch.updateMany({
-        where: {
-          userId: user.id,
-          jobId: {
-            in: user.jobMatches.map((match) => match.jobId),
+      const sentAt = new Date();
+
+      await prisma.$transaction([
+        prisma.userJobMatch.updateMany({
+          where: {
+            userId: user.id,
+            jobId: {
+              in: eligibleMatches.map((match) => match.jobId),
+            },
+            emailedAt: null,
           },
-          emailedAt: null,
-        },
-        data: {
-          emailedAt: new Date(),
-        },
-      });
+          data: {
+            emailedAt: sentAt,
+          },
+        }),
+        prisma.mailingPreference.upsert({
+          where: {
+            userId: user.id,
+          },
+          create: {
+            userId: user.id,
+            enabled: mailingPreference.enabled,
+            frequency: mailingPreference.frequency,
+            minMatchScore: mailingPreference.minMatchScore,
+            maxJobsPerDigest: mailingPreference.maxJobsPerDigest,
+            lastDigestSentAt: sentAt,
+          },
+          update: {
+            lastDigestSentAt: sentAt,
+          },
+        }),
+      ]);
 
       emailCount += 1;
     } catch (error) {
@@ -420,11 +476,15 @@ export async function runBackgroundJobDiscovery({
 
       try {
         const adapter = getJobProviderAdapter(portal.provider);
-        const providerResult = await fetchProviderJobsWithRetry(adapter, {
-          providerKey,
-          companyName: portalName,
-          signal: controller.signal,
-        });
+        const { result: providerResult } = await fetchProviderJobsWithFallback(
+          adapter,
+          {
+            providerKey,
+            companyName: portalName,
+            signal: controller.signal,
+            fallbackUrl: portal.canonicalUrl,
+          },
+        );
         const persistenceResult = await persistProviderJobs({
           portalId: portal.id,
           jobs: providerResult.jobs,
@@ -462,7 +522,10 @@ export async function runBackgroundJobDiscovery({
         for (const follow of portal.follows) {
           const preference = follow.user.jobPreference;
 
-          if (!preference || preference.jobTitles.length === 0) {
+          if (
+            !preference ||
+            !hasConfiguredPreferences(toPreferenceSnapshot(preference))
+          ) {
             continue;
           }
 

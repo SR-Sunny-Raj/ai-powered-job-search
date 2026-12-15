@@ -8,6 +8,7 @@ import {
   WorkMode,
 } from '@/app/generated/prisma/enums';
 import { techHubNamesByCountry } from '@/lib/locations/tech-hubs';
+import { detectJobProvider } from '@/lib/portals/detect-job-provider';
 import { htmlToPlainText } from './html-to-plain-text';
 import { fetchSafePublicText } from './safe-public-web';
 import {
@@ -18,9 +19,9 @@ import {
 
 const PAGE_MAX_BYTES = 2 * 1024 * 1024;
 const SITEMAP_MAX_BYTES = 10 * 1024 * 1024;
-const MAX_SITEMAPS = 3;
-const MAX_SITEMAP_URLS = 200;
-const MAX_JOB_PAGES = 20;
+const MAX_SITEMAPS = 5;
+const MAX_SITEMAP_URLS = 500;
+const MAX_JOB_PAGES = 40;
 const INDIA_CITIES = [
   ...(techHubNamesByCountry.get('IN')?.keys() ?? []),
   'Bangalore',
@@ -342,6 +343,10 @@ function parseHtmlJobs(
     .querySelectorAll('a[href]')
     .map((link) => link.getAttribute('href'))
     .filter((href): href is string => Boolean(href));
+  const embeddedUrls = root
+    .querySelectorAll('iframe[src], script[src]')
+    .map((el) => el.getAttribute('src'))
+    .filter((src): src is string => Boolean(src));
   const feeds = root
     .querySelectorAll(
       'link[rel="alternate"][type*="rss"], link[rel="alternate"][type*="atom"]',
@@ -349,7 +354,134 @@ function parseHtmlJobs(
     .map((link) => link.getAttribute('href'))
     .filter((href): href is string => Boolean(href));
 
-  return { jobs, links, feeds };
+  if (jobs.length === 0 && isJobLikeUrl(pageUrl)) {
+    const h1Text = optionalString(root.querySelector('h1')?.text);
+    const titleTagText = optionalString(root.querySelector('title')?.text)
+      ?.split(/\s[|\-–—]\s/)[0]
+      ?.trim();
+    const fallbackTitle = h1Text ?? titleTagText ?? null;
+
+    if (
+      fallbackTitle &&
+      fallbackTitle.length >= 3 &&
+      fallbackTitle.length <= 160 &&
+      !/^(?:404|not found|careers|jobs|home|sign in|log in)$/i.test(
+        fallbackTitle,
+      )
+    ) {
+      const metaDescription =
+        optionalString(
+          root.querySelector('meta[name="description"]')?.getAttribute('content'),
+        ) ??
+        optionalString(
+          root
+            .querySelector('meta[property="og:description"]')
+            ?.getAttribute('content'),
+        );
+      const pathLower = pageUrl.pathname.toLocaleLowerCase();
+      const matchedCity = INDIA_CITIES.find((city) => pathLower.includes(city));
+      const isIndia = pathLower.includes('india') || Boolean(matchedCity);
+
+      jobs.push({
+        sourceJobId: pageUrl.toString(),
+        title: fallbackTitle,
+        companyName,
+        department: null,
+        descriptionText: metaDescription,
+        locationText: matchedCity
+          ? `${matchedCity.charAt(0).toUpperCase()}${matchedCity.slice(1)}, India`
+          : isIndia
+            ? 'India'
+            : null,
+        countryCode: isIndia ? 'IN' : null,
+        cities: matchedCity
+          ? [`${matchedCity.charAt(0).toUpperCase()}${matchedCity.slice(1)}`]
+          : [],
+        workMode: pathLower.includes('remote') ? WorkMode.REMOTE : null,
+        employmentType: null,
+        seniorityLevel: null,
+        minExperienceYears: null,
+        maxExperienceYears: null,
+        skills: [],
+        applicationUrl: pageUrl.toString(),
+        publishedAt: null,
+      });
+    }
+  }
+
+  return { jobs, links, embeddedUrls, feeds };
+}
+
+function extractSitemapSlugJob(
+  candidateUrl: string,
+  companyName: string,
+): NormalizedProviderJob | null {
+  let url: URL;
+
+  try {
+    url = new URL(candidateUrl);
+  } catch {
+    return null;
+  }
+
+  const segments = url.pathname.split('/').filter(Boolean);
+  const slugSegment = [...segments]
+    .reverse()
+    .find(
+      (segment) =>
+        segment.includes('-') &&
+        !/^\d+$/.test(segment) &&
+        !/^(?:job|jobs|career|careers|apply|search|category|location)$/i.test(
+          segment,
+        ) &&
+        /[a-z]{3,}/i.test(segment),
+    );
+
+  if (!slugSegment) {
+    return null;
+  }
+
+  const words = slugSegment
+    .replace(/\.(?:html?|php|aspx?)$/i, '')
+    .split(/[-_]+/)
+    .filter((word) => word && !/^\d+$/.test(word));
+
+  if (words.length < 2) {
+    return null;
+  }
+
+  const title = words
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ')
+    .slice(0, 160);
+  const pathLower = url.pathname.toLocaleLowerCase();
+  const matchedCity = INDIA_CITIES.find((city) => pathLower.includes(city));
+  const isIndia = pathLower.includes('india') || Boolean(matchedCity);
+
+  return {
+    sourceJobId: url.toString(),
+    title,
+    companyName,
+    department: null,
+    descriptionText: null,
+    locationText: matchedCity
+      ? `${matchedCity.charAt(0).toUpperCase()}${matchedCity.slice(1)}, India`
+      : isIndia
+        ? 'India'
+        : null,
+    countryCode: isIndia ? 'IN' : null,
+    cities: matchedCity
+      ? [`${matchedCity.charAt(0).toUpperCase()}${matchedCity.slice(1)}`]
+      : [],
+    workMode: pathLower.includes('remote') ? WorkMode.REMOTE : null,
+    employmentType: null,
+    seniorityLevel: null,
+    minExperienceYears: null,
+    maxExperienceYears: null,
+    skills: [],
+    applicationUrl: url.toString(),
+    publishedAt: null,
+  };
 }
 
 function collectXmlLocations(value: unknown): string[] {
@@ -612,6 +744,42 @@ async function crawlStructuredJobs({
     ...robots.sitemaps,
     new URL('/sitemap.xml', careerUrl).toString(),
   ];
+  const fallbackSitemaps = [
+    new URL('/sitemap_index.xml', careerUrl).toString(),
+    new URL('/sitemap-jobs.xml', careerUrl).toString(),
+  ];
+
+  if (maxJobPages > 4 && jobs.size === 0) {
+    const detectedCandidates = [...initial.links, ...initial.embeddedUrls];
+
+    for (const rawTarget of detectedCandidates) {
+      if (signal.aborted) break;
+
+      try {
+        const resolvedTarget = new URL(rawTarget, careerUrl);
+        const detected = detectJobProvider(resolvedTarget.toString());
+
+        if (
+          detected &&
+          detected.provider !== PortalProvider.STRUCTURED_WEB
+        ) {
+          const { getJobProviderAdapter } = await import('./index');
+          const adapter = getJobProviderAdapter(detected.provider);
+          const atsResult = await adapter.fetchJobs({
+            providerKey: detected.providerKey,
+            companyName,
+            signal,
+          });
+
+          if (atsResult.jobs.length > 0) {
+            return atsResult.jobs.slice(0, 500);
+          }
+        }
+      } catch {
+        continue;
+      }
+    }
+  }
   let processedSitemaps = 0;
 
   while (
@@ -640,7 +808,18 @@ async function crawlStructuredJobs({
       });
       processedSitemaps += 1;
 
-      if (!response.text) continue;
+      if (!response.text) {
+        if (
+          sitemapQueue.length === 0 &&
+          candidateUrls.size === 0 &&
+          fallbackSitemaps.length > 0
+        ) {
+          sitemapQueue.push(
+            ...fallbackSitemaps.splice(0, fallbackSitemaps.length),
+          );
+        }
+        continue;
+      }
 
       const parsed = new XMLParser({
         ignoreAttributes: false,
@@ -676,7 +855,24 @@ async function crawlStructuredJobs({
     }
   }
 
-  for (const candidate of [...candidateUrls].slice(0, maxJobPages)) {
+  const prioritizedCandidates = [...candidateUrls].sort((first, second) => {
+    const firstLower = first.toLocaleLowerCase();
+    const secondLower = second.toLocaleLowerCase();
+    const firstIsIndia =
+      firstLower.includes('india') ||
+      INDIA_CITIES.some((city) => firstLower.includes(city));
+    const secondIsIndia =
+      secondLower.includes('india') ||
+      INDIA_CITIES.some((city) => secondLower.includes(city));
+
+    if (firstIsIndia === secondIsIndia) {
+      return 0;
+    }
+
+    return firstIsIndia ? -1 : 1;
+  });
+
+  for (const candidate of prioritizedCandidates.slice(0, maxJobPages)) {
     if (signal.aborted) break;
 
     try {
@@ -703,9 +899,27 @@ async function crawlStructuredJobs({
     } catch {
       continue;
     }
+
+    if (
+      sitemapQueue.length === 0 &&
+      candidateUrls.size === 0 &&
+      fallbackSitemaps.length > 0
+    ) {
+      sitemapQueue.push(...fallbackSitemaps.splice(0, fallbackSitemaps.length));
+    }
   }
 
-  return [...jobs.values()].slice(0, 200);
+  if (jobs.size < 50 && prioritizedCandidates.length > maxJobPages) {
+    for (const candidate of prioritizedCandidates.slice(maxJobPages, 200)) {
+      const slugJob = extractSitemapSlugJob(candidate, companyName);
+
+      if (slugJob && !jobs.has(slugJob.sourceJobId)) {
+        jobs.set(slugJob.sourceJobId, slugJob);
+      }
+    }
+  }
+
+  return [...jobs.values()].slice(0, 500);
 }
 
 export async function probeStructuredWebPortal({

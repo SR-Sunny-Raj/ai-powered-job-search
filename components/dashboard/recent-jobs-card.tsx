@@ -79,10 +79,10 @@ export function RecentJobsCard({
       <div className="flex flex-1 flex-col p-5 sm:p-6">
         {jobs.length > 0 ? (
           <div className="space-y-3">
-            {jobs.map((job) => (
+            {jobs.map((job, index) => (
               <article
                 key={job.id}
-                className="rounded-xl border border-border/50 bg-white p-4"
+                className={`rounded-xl border border-border/50 bg-white p-4${index >= 2 ? ' xl:hidden' : ''}`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -180,7 +180,10 @@ function formatDate(value: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? 'recently'
-    : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
+    : new Intl.DateTimeFormat('en-US', {
+        dateStyle: 'medium',
+        timeZone: 'UTC',
+      }).format(date);
 }
 
 function JobInfoPill({ value }: { value: string }) {

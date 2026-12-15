@@ -3,10 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import {
-  PortalProvider,
-  PortalStatus,
-} from '@/app/generated/prisma/enums';
+import { PortalProvider, PortalStatus } from '@/app/generated/prisma/enums';
 import { probeStructuredWebPortal } from '@/features/job-search/providers/structured-web';
 import { ProviderAdapterError } from '@/features/job-search/providers/types';
 import { auth } from '@/lib/auth/auth';
@@ -77,27 +74,37 @@ async function resolvePrivatePortalConfiguration(
   }
 
   try {
-    const supported = await probeStructuredWebPortal({
+    await probeStructuredWebPortal({
       careerUrl: canonicalUrl,
       companyName,
       signal: AbortSignal.timeout(15_000),
     });
 
-    return supported
-      ? {
-          canonicalUrl,
-          provider: PortalProvider.STRUCTURED_WEB,
-          providerKey: canonicalUrl,
-          status: PortalStatus.PARTIAL,
-        }
-      : null;
+    return {
+      canonicalUrl,
+      provider: PortalProvider.STRUCTURED_WEB,
+      providerKey: canonicalUrl,
+      status: PortalStatus.PARTIAL,
+    };
   } catch (error) {
     if (error instanceof ProviderAdapterError) {
-      console.info(
-        'Structured portal probe did not find public jobs:',
-        error.code,
-      );
-      return null;
+      if (
+        error.code === 'UNSUPPORTED_PROVIDER' ||
+        error.code === 'INVALID_CONFIGURATION'
+      ) {
+        console.info(
+          'Structured portal probe rejected public crawl:',
+          error.code,
+        );
+        return null;
+      }
+
+      return {
+        canonicalUrl,
+        provider: PortalProvider.STRUCTURED_WEB,
+        providerKey: canonicalUrl,
+        status: PortalStatus.PARTIAL,
+      };
     }
 
     throw error;
@@ -129,92 +136,54 @@ export async function setQuickSearchPortal(input: {
   }
 
   try {
-    const result = await prisma.$transaction(
-      async (tx) => {
-        const portal = await tx.careerPortal.findFirst({
-          where: {
-            id: portalId,
-            OR: [
-              { companyId: { not: null } },
-              {
-                privatePortalEntries: {
-                  some: {
-                    userId: session.user.id,
-                  },
+    if (!input.selected) {
+      await prisma.quickSearchPortal.deleteMany({
+        where: {
+          userId: session.user.id,
+          portalId,
+        },
+      });
+
+      refreshPortalViews();
+
+      return {
+        ok: true,
+        selected: false,
+        selectedCount: 0,
+        message: 'Removed from default quick search.',
+      };
+    }
+
+    const [portal, existingSelections] = await Promise.all([
+      prisma.careerPortal.findFirst({
+        where: {
+          id: portalId,
+          OR: [
+            { companyId: { not: null } },
+            {
+              privatePortalEntries: {
+                some: {
+                  userId: session.user.id,
                 },
               },
-            ],
-          },
-          select: {
-            id: true,
-          },
-        });
-
-        if (!portal) {
-          return {
-            kind: 'unavailable' as const,
-          };
-        }
-
-        if (input.selected) {
-          const existingSelection = await tx.quickSearchPortal.findUnique({
-            where: {
-              userId_portalId: {
-                userId: session.user.id,
-                portalId,
-              },
             },
-            select: {
-              portalId: true,
-            },
-          });
+          ],
+        },
+        select: {
+          id: true,
+        },
+      }),
+      prisma.quickSearchPortal.findMany({
+        where: {
+          userId: session.user.id,
+        },
+        select: {
+          portalId: true,
+        },
+      }),
+    ]);
 
-          if (!existingSelection) {
-            const selectedCount = await tx.quickSearchPortal.count({
-              where: {
-                userId: session.user.id,
-              },
-            });
-
-            if (selectedCount >= MAX_QUICK_SEARCH_PORTALS) {
-              return {
-                kind: 'limit' as const,
-              };
-            }
-
-            await tx.quickSearchPortal.create({
-              data: {
-                userId: session.user.id,
-                portalId,
-              },
-            });
-          }
-        } else {
-          await tx.quickSearchPortal.deleteMany({
-            where: {
-              userId: session.user.id,
-              portalId,
-            },
-          });
-        }
-
-        const selectedCount = await tx.quickSearchPortal.count({
-          where: {
-            userId: session.user.id,
-          },
-        });
-
-        return {
-          kind: 'updated' as const,
-          selectedCount,
-        };
-      },
-      {
-        isolationLevel: 'Serializable',
-      },
-    );
-
-    if (result.kind === 'unavailable') {
+    if (!portal) {
       return {
         ok: false,
         message:
@@ -222,7 +191,14 @@ export async function setQuickSearchPortal(input: {
       };
     }
 
-    if (result.kind === 'limit') {
+    const alreadySelected = existingSelections.some(
+      (selection) => selection.portalId === portalId,
+    );
+
+    if (
+      !alreadySelected &&
+      existingSelections.length >= MAX_QUICK_SEARCH_PORTALS
+    ) {
       return {
         ok: false,
         message:
@@ -230,15 +206,29 @@ export async function setQuickSearchPortal(input: {
       };
     }
 
+    if (!alreadySelected) {
+      await prisma.quickSearchPortal.createMany({
+        data: [
+          {
+            userId: session.user.id,
+            portalId,
+          },
+        ],
+        skipDuplicates: true,
+      });
+    }
+
+    const selectedCount = alreadySelected
+      ? existingSelections.length
+      : existingSelections.length + 1;
+
     refreshPortalViews();
 
     return {
       ok: true,
-      selected: input.selected,
-      selectedCount: result.selectedCount,
-      message: input.selected
-        ? `Added to default quick search. ${result.selectedCount} of ${MAX_QUICK_SEARCH_PORTALS} selected.`
-        : 'Removed from default quick search.',
+      selected: true,
+      selectedCount,
+      message: `Added to default quick search. ${selectedCount} of ${MAX_QUICK_SEARCH_PORTALS} selected.`,
     };
   } catch (error) {
     console.error('Failed to update quick-search portal:', error);
@@ -281,27 +271,41 @@ export async function followPortal(formData: FormData) {
     throw new Error('Select a portal to follow.');
   }
 
-  const portal = await prisma.careerPortal.findFirst({
-    where: {
-      id: portalId,
-      OR: [
-        { companyId: { not: null } },
-        { privatePortalEntries: { some: { userId: session.user.id } } },
-      ],
-    },
-    select: { id: true },
-  });
+  const insertedCount = await prisma.$executeRaw`
+    INSERT INTO "PortalFollow" ("userId", "portalId")
+    SELECT ${session.user.id}, cp."id"
+    FROM "CareerPortal" cp
+    WHERE cp."id" = ${portalId}
+      AND (
+        cp."companyId" IS NOT NULL
+        OR EXISTS (
+          SELECT 1
+          FROM "PrivatePortalEntry" pcp
+          WHERE pcp."portalId" = cp."id"
+            AND pcp."userId" = ${session.user.id}
+        )
+      )
+    ON CONFLICT ("userId", "portalId") DO NOTHING
+  `;
 
-  if (!portal) {
-    throw new Error(
-      'This portal is not available in your library or the catalog.',
-    );
+  if (insertedCount === 0) {
+    const portal = await prisma.careerPortal.findFirst({
+      where: {
+        id: portalId,
+        OR: [
+          { companyId: { not: null } },
+          { privatePortalEntries: { some: { userId: session.user.id } } },
+        ],
+      },
+      select: { id: true },
+    });
+
+    if (!portal) {
+      throw new Error(
+        'This portal is not available in your library or the catalog.',
+      );
+    }
   }
-
-  await prisma.portalFollow.createMany({
-    data: [{ userId: session.user.id, portalId: portal.id }],
-    skipDuplicates: true,
-  });
 
   refreshPortalViews();
 }
@@ -337,11 +341,10 @@ export async function addPrivatePortal(
   }
 
   const userId = session.user.id;
-  const providerConfiguration =
-    await resolvePrivatePortalConfiguration(
-      result.canonicalUrl,
-      companyName,
-    );
+  const providerConfiguration = await resolvePrivatePortalConfiguration(
+    result.canonicalUrl,
+    companyName,
+  );
   const canonicalUrl =
     providerConfiguration?.canonicalUrl ?? result.canonicalUrl;
   let searchReady = false;
@@ -418,14 +421,13 @@ export async function addPrivatePortal(
   refreshPortalViews();
   return {
     ok: true,
-    message:
-      searchReady
-        ? intent === 'save-and-follow'
-          ? 'Saved, followed, and recognized as a searchable career portal.'
-          : 'Saved and recognized as a searchable career portal.'
-        : intent === 'save-and-follow'
-          ? 'Saved and followed. Automatic search is not available for this portal yet.'
-          : 'Saved to your library. Automatic search is not available for this portal yet.',
+    message: searchReady
+      ? intent === 'save-and-follow'
+        ? 'Saved, followed, and recognized as a searchable career portal.'
+        : 'Saved and recognized as a searchable career portal.'
+      : intent === 'save-and-follow'
+        ? 'Saved and followed. Automatic search is not available for this portal yet.'
+        : 'Saved to your library. Automatic search is not available for this portal yet.',
   };
 }
 
@@ -477,11 +479,10 @@ export async function updatePrivatePortal(input: {
     };
   }
 
-  const providerConfiguration =
-    await resolvePrivatePortalConfiguration(
-      normalizedUrl.canonicalUrl,
-      companyName,
-    );
+  const providerConfiguration = await resolvePrivatePortalConfiguration(
+    normalizedUrl.canonicalUrl,
+    companyName,
+  );
   const destinationUrl =
     providerConfiguration?.canonicalUrl ?? normalizedUrl.canonicalUrl;
 

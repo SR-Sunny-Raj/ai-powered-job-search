@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { LockKeyhole } from 'lucide-react';
+import { FileText, LockKeyhole } from 'lucide-react';
 import { ResumeManager } from '@/features/resume/components/resume-manager';
 import { getWorkspaceViewer } from '@/lib/auth/get-workspace-viewer';
 import { prisma } from '@/lib/db/prisma';
@@ -48,7 +48,10 @@ function ResumeLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="mx-auto w-full max-w-6xl">
       <header className="mb-8">
-        <p className="text-sm font-semibold text-mustard">Resume</p>
+        <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-mustard">
+          <FileText className="size-4" aria-hidden="true" />
+          Resume
+        </p>
 
         <h2 className="mt-1 text-xl font-semibold tracking-tight">
           Manage your current resume

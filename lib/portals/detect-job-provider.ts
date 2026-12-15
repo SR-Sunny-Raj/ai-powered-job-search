@@ -33,7 +33,10 @@ function detectGreenhouse(url: URL): DetectedJobProvider | null {
 }
 
 function detectLever(url: URL): DetectedJobProvider | null {
-  if (url.hostname !== 'jobs.lever.co') {
+  if (
+    url.hostname !== 'jobs.lever.co' &&
+    url.hostname !== 'jobs.eu.lever.co'
+  ) {
     return null;
   }
 
@@ -44,7 +47,7 @@ function detectLever(url: URL): DetectedJobProvider | null {
   }
 
   return {
-    canonicalUrl: `https://jobs.lever.co/${slug}`,
+    canonicalUrl: `https://${url.hostname}/${slug}`,
     provider: PortalProvider.LEVER,
     providerKey: slug,
   };
@@ -156,6 +159,14 @@ function detectKnownCustomFeed(url: URL): DetectedJobProvider | null {
     };
   }
 
+  if (url.hostname === 'careers.cognizant.com') {
+    return {
+      canonicalUrl: 'https://careers.cognizant.com/india-en/jobs/',
+      provider: PortalProvider.CUSTOM,
+      providerKey: 'cognizant-india',
+    };
+  }
+
   return null;
 }
 
@@ -164,7 +175,11 @@ function detectEightfold(url: URL): DetectedJobProvider | null {
     return null;
   }
 
-  const domain = url.searchParams.get('domain')?.trim().toLocaleLowerCase();
+  const subdomain = url.hostname.slice(0, -'.eightfold.ai'.length).trim().toLocaleLowerCase();
+  const explicitDomain = url.searchParams.get('domain')?.trim().toLocaleLowerCase();
+  const domain =
+    explicitDomain ||
+    (subdomain && /^[a-z0-9-]+$/i.test(subdomain) ? `${subdomain}.com` : null);
 
   if (!domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain)) {
     return null;
@@ -241,6 +256,209 @@ function detectTeamtailor(url: URL): DetectedJobProvider | null {
   };
 }
 
+function detectBreezy(url: URL): DetectedJobProvider | null {
+  const match = url.hostname.match(
+    /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.breezy\.hr$/i,
+  );
+
+  if (!match) {
+    return null;
+  }
+
+  const slug = match[1].toLocaleLowerCase();
+
+  return {
+    canonicalUrl: `https://${slug}.breezy.hr/`,
+    provider: PortalProvider.BREEZY,
+    providerKey: slug,
+  };
+}
+
+function detectPinpoint(url: URL): DetectedJobProvider | null {
+  const match = url.hostname.match(
+    /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.pinpointhq\.com$/i,
+  );
+
+  if (!match) {
+    return null;
+  }
+
+  const slug = match[1].toLocaleLowerCase();
+
+  return {
+    canonicalUrl: `https://${slug}.pinpointhq.com/`,
+    provider: PortalProvider.PINPOINT,
+    providerKey: slug,
+  };
+}
+
+function detectRippling(url: URL): DetectedJobProvider | null {
+  if (url.hostname !== 'ats.rippling.com') {
+    return null;
+  }
+
+  const segments = url.pathname.split('/').filter(Boolean);
+  const slug =
+    segments[0] && /^[a-z]{2}-[A-Z]{2}$/i.test(segments[0])
+      ? segments[1]
+      : segments[0];
+
+  if (!slug || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(slug)) {
+    return null;
+  }
+
+  const normalizedSlug = slug.toLocaleLowerCase();
+
+  return {
+    canonicalUrl: `https://ats.rippling.com/${normalizedSlug}/jobs`,
+    provider: PortalProvider.RIPPLING,
+    providerKey: normalizedSlug,
+  };
+}
+
+function detectPersonio(url: URL): DetectedJobProvider | null {
+  if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.jobs\.personio\.(?:de|com)$/i.test(url.hostname)) {
+    return null;
+  }
+
+  const host = url.hostname.toLocaleLowerCase();
+
+  return {
+    canonicalUrl: `https://${host}/`,
+    provider: PortalProvider.PERSONIO,
+    providerKey: host,
+  };
+}
+
+function detectBambooHr(url: URL): DetectedJobProvider | null {
+  const match = url.hostname.match(
+    /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.bamboohr\.com$/i,
+  );
+
+  if (!match) {
+    return null;
+  }
+
+  const slug = match[1].toLocaleLowerCase();
+
+  return {
+    canonicalUrl: `https://${slug}.bamboohr.com/careers`,
+    provider: PortalProvider.BAMBOOHR,
+    providerKey: slug,
+  };
+}
+
+function detectDover(url: URL): DetectedJobProvider | null {
+  if (url.hostname !== 'app.dover.com') {
+    return null;
+  }
+
+  const segments = url.pathname.split('/').filter(Boolean);
+
+  if (segments[0]?.toLocaleLowerCase() !== 'jobs' || !segments[1]) {
+    return null;
+  }
+
+  const slug = segments[1];
+
+  if (!/^[a-z0-9_-]+$/i.test(slug)) {
+    return null;
+  }
+
+  return {
+    canonicalUrl: `https://app.dover.com/jobs/${slug}`,
+    provider: PortalProvider.DOVER,
+    providerKey: slug,
+  };
+}
+
+function detectJazzHr(url: URL): DetectedJobProvider | null {
+  const match = url.hostname.match(
+    /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.applytojob\.com$/i,
+  );
+
+  if (!match) {
+    return null;
+  }
+
+  const subdomain = match[1].toLocaleLowerCase();
+
+  return {
+    canonicalUrl: `https://${subdomain}.applytojob.com/apply`,
+    provider: PortalProvider.JAZZHR,
+    providerKey: subdomain,
+  };
+}
+
+function detectJobvite(url: URL): DetectedJobProvider | null {
+  if (url.hostname !== 'jobs.jobvite.com') {
+    return null;
+  }
+
+  const slug = firstPathSegment(url);
+
+  if (!slug || !/^[a-z0-9_-]+$/i.test(slug)) {
+    return null;
+  }
+
+  return {
+    canonicalUrl: `https://jobs.jobvite.com/${slug}/jobs`,
+    provider: PortalProvider.JOBVITE,
+    providerKey: slug,
+  };
+}
+
+function detectManatal(url: URL): DetectedJobProvider | null {
+  if (
+    url.hostname !== 'careers.manatal.com' &&
+    url.hostname !== 'www.careers-page.com' &&
+    url.hostname !== 'careers-page.com'
+  ) {
+    return null;
+  }
+
+  const slug = firstPathSegment(url);
+
+  if (!slug || !/^[a-z0-9_-]+$/i.test(slug)) {
+    return null;
+  }
+
+  return {
+    canonicalUrl: `https://${url.hostname}/${slug}`,
+    provider: PortalProvider.MANATAL,
+    providerKey: slug,
+  };
+}
+
+function detectComeet(url: URL): DetectedJobProvider | null {
+  if (
+    url.hostname !== 'www.comeet.com' &&
+    url.hostname !== 'comeet.com' &&
+    url.hostname !== 'www.comeet.co' &&
+    url.hostname !== 'comeet.co'
+  ) {
+    return null;
+  }
+
+  const segments = url.pathname.split('/').filter(Boolean);
+
+  if (
+    segments[0]?.toLocaleLowerCase() !== 'jobs' ||
+    !segments[1] ||
+    !segments[2] ||
+    !/^[a-z0-9._-]+$/i.test(segments[1]) ||
+    !/^[a-z0-9._-]+$/i.test(segments[2])
+  ) {
+    return null;
+  }
+
+  return {
+    canonicalUrl: `https://www.comeet.com/jobs/${segments[1]}/${segments[2]}`,
+    provider: PortalProvider.COMEET,
+    providerKey: `${segments[1]}|${segments[2]}`,
+  };
+}
+
 export function detectJobProvider(
   canonicalUrl: string,
 ): DetectedJobProvider | null {
@@ -256,6 +474,16 @@ export function detectJobProvider(
     detectRecruitee(url) ??
     detectWorkable(url) ??
     detectTeamtailor(url) ??
+    detectBreezy(url) ??
+    detectPinpoint(url) ??
+    detectRippling(url) ??
+    detectPersonio(url) ??
+    detectBambooHr(url) ??
+    detectDover(url) ??
+    detectJazzHr(url) ??
+    detectJobvite(url) ??
+    detectManatal(url) ??
+    detectComeet(url) ??
     detectEightfold(url) ??
     detectKnownCustomFeed(url)
   );

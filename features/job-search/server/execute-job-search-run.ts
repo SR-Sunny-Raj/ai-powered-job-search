@@ -1,8 +1,10 @@
 import 'server-only';
 
+import { revalidatePath } from 'next/cache';
 import {
   EmploymentType,
   JobSearchRunStatus,
+  PortalProvider,
   PortalSearchRunStatus,
   SeniorityLevel,
   WorkMode,
@@ -14,7 +16,7 @@ import {
   type JobPreferenceSnapshot,
 } from '@/features/job-search/matching/match-job-to-preferences';
 import { getJobProviderAdapter } from '@/features/job-search/providers';
-import { fetchProviderJobsWithRetry } from '@/features/job-search/providers/fetch-provider-jobs';
+import { fetchProviderJobsWithFallback } from '@/features/job-search/providers/fetch-provider-jobs';
 import {
   JobPersistenceError,
   persistProviderJobs,
@@ -26,9 +28,11 @@ import {
 } from '@/features/job-search/providers/types';
 import { prisma } from '@/lib/db/prisma';
 
-const PORTAL_CONCURRENCY_LIMIT = 2;
-const PORTAL_TIMEOUT_MS = 30_000;
+const PORTAL_CONCURRENCY_LIMIT = 6;
+const PORTAL_TIMEOUT_MS = 180_000;
 const DETAIL_ENRICHMENT_LIMIT = 20;
+const PORTAL_FRESH_CACHE_WINDOW_MS = 20 * 60 * 1000;
+const MATCH_WRITE_BATCH_SIZE = 25;
 const jobForMatchingSelect = {
   id: true,
   sourceJobId: true,
@@ -69,6 +73,58 @@ export class JobSearchExecutionError extends Error {
 
     this.name = 'JobSearchExecutionError';
     this.httpStatus = httpStatus;
+  }
+}
+
+function splitIntoBatches<T>(values: T[], batchSize: number) {
+  const batches: T[][] = [];
+
+  for (let index = 0; index < values.length; index += batchSize) {
+    batches.push(values.slice(index, index + batchSize));
+  }
+
+  return batches;
+}
+
+async function upsertUserJobMatches({
+  userId,
+  matches,
+  matchedAt,
+}: {
+  userId: string;
+  matches: Array<{
+    jobId: string;
+    matchScore: number;
+    matchReasons: Prisma.InputJsonValue;
+  }>;
+  matchedAt: Date;
+}) {
+  for (const batch of splitIntoBatches(matches, MATCH_WRITE_BATCH_SIZE)) {
+    await prisma.$transaction(
+      batch.map((match) =>
+        prisma.userJobMatch.upsert({
+          where: {
+            userId_jobId: {
+              userId,
+              jobId: match.jobId,
+            },
+          },
+          create: {
+            userId,
+            jobId: match.jobId,
+            matchScore: match.matchScore,
+            matchReasons: match.matchReasons,
+            firstMatchedAt: matchedAt,
+            lastMatchedAt: matchedAt,
+          },
+          update: {
+            matchScore: match.matchScore,
+            matchReasons: match.matchReasons,
+            lastMatchedAt: matchedAt,
+          },
+        }),
+      ),
+    );
   }
 }
 
@@ -547,10 +603,13 @@ export async function executeJobSearchRun({
         const timeout = setTimeout(() => controller.abort(), PORTAL_TIMEOUT_MS);
 
         try {
-          const provider = portalRun.portal.provider;
-          const providerKey = portalRun.portal.providerKey?.trim();
+          const provider = portalRun.portal.provider ?? PortalProvider.STRUCTURED_WEB;
+          const providerKey =
+            portalRun.portal.provider && portalRun.portal.providerKey?.trim()
+              ? portalRun.portal.providerKey.trim()
+              : portalRun.portal.canonicalUrl;
 
-          if (!provider || !providerKey) {
+          if (!providerKey) {
             throw new ProviderAdapterError({
               code: 'INVALID_CONFIGURATION',
               message:
@@ -568,71 +627,33 @@ export async function executeJobSearchRun({
             new URL(portalRun.portal.canonicalUrl).hostname;
 
           let cachedFailure: ProviderAdapterError | null = null;
-          let providerJobs: NormalizedProviderJob[];
+          let providerJobs: NormalizedProviderJob[] = [];
           let persistedJobs: Array<
             Prisma.JobPostingGetPayload<{
               select: typeof jobForMatchingSelect;
             }>
-          >;
+          > = [];
+          let usedFreshCache = false;
 
-          try {
-            const providerResult = await fetchProviderJobsWithRetry(
-              adapter,
-              {
-                providerKey,
-                companyName,
-                signal: controller.signal,
-              },
-            );
-
-            try {
-              providerJobs = await enrichProviderJobs({
-                adapter,
-                portalId: portalRun.portalId,
-                providerKey,
-                companyName,
-                signal: controller.signal,
-                jobs: providerResult.jobs,
-                preferences,
-              });
-            } catch (error) {
-              if (
-                !(error instanceof ProviderAdapterError) ||
-                !error.retryable
-              ) {
-                throw error;
-              }
-
-              console.info(
-                `Job detail enrichment was skipped for ${portalRun.portalId}:`,
-                error.code,
-              );
-              providerJobs = providerResult.jobs;
-            }
-
-            const persistenceResult = await persistProviderJobs({
+          const freshCutoff = new Date(Date.now() - PORTAL_FRESH_CACHE_WINDOW_MS);
+          const recentCompletedRun = await prisma.jobSearchPortalRun.findFirst({
+            where: {
               portalId: portalRun.portalId,
-              jobs: providerJobs,
-              snapshotType: providerResult.snapshotType,
-            });
-
-            persistedJobs = await prisma.jobPosting.findMany({
-              where: {
-                id: {
-                  in: persistenceResult.jobIds,
-                },
+              status: PortalSearchRunStatus.COMPLETED,
+              completedAt: {
+                gte: freshCutoff,
               },
-              select: jobForMatchingSelect,
-            });
-          } catch (error) {
-            if (
-              !(error instanceof ProviderAdapterError) ||
-              !error.retryable
-            ) {
-              throw error;
-            }
+            },
+            orderBy: {
+              completedAt: 'desc',
+            },
+            select: {
+              jobsFound: true,
+            },
+          });
 
-            persistedJobs = await prisma.jobPosting.findMany({
+          if (recentCompletedRun) {
+            const freshPersistedJobs = await prisma.jobPosting.findMany({
               where: {
                 portalId: portalRun.portalId,
                 isActive: true,
@@ -640,12 +661,94 @@ export async function executeJobSearchRun({
               select: jobForMatchingSelect,
             });
 
-            if (persistedJobs.length === 0) {
-              throw error;
+            if (
+              freshPersistedJobs.length > 0 ||
+              recentCompletedRun.jobsFound === 0
+            ) {
+              persistedJobs = freshPersistedJobs;
+              providerJobs = freshPersistedJobs;
+              usedFreshCache = true;
             }
+          }
 
-            cachedFailure = error;
-            providerJobs = persistedJobs;
+          if (!usedFreshCache) {
+            try {
+              const { result: providerResult, usedFallback } =
+                await fetchProviderJobsWithFallback(adapter, {
+                  providerKey,
+                  companyName,
+                  signal: controller.signal,
+                  fallbackUrl: portalRun.portal.canonicalUrl,
+                });
+
+              if (usedFallback) {
+                providerJobs = providerResult.jobs;
+              } else {
+                try {
+                  providerJobs = await enrichProviderJobs({
+                    adapter,
+                    portalId: portalRun.portalId,
+                    providerKey,
+                    companyName,
+                    signal: controller.signal,
+                    jobs: providerResult.jobs,
+                    preferences,
+                  });
+                } catch (error) {
+                  console.info(
+                    `Job detail enrichment was skipped for ${portalRun.portalId}:`,
+                    error instanceof ProviderAdapterError ? error.code : error,
+                  );
+                  providerJobs = providerResult.jobs;
+                }
+              }
+
+              const persistenceResult = await persistProviderJobs({
+                portalId: portalRun.portalId,
+                jobs: providerJobs,
+                snapshotType: providerResult.snapshotType,
+              });
+
+              persistedJobs = await prisma.jobPosting.findMany({
+                where: {
+                  id: {
+                    in: persistenceResult.jobIds,
+                  },
+                },
+                select: jobForMatchingSelect,
+              });
+            } catch (error) {
+              const isNonRetryableConfigError =
+                error instanceof ProviderAdapterError &&
+                (error.code === 'INVALID_CONFIGURATION' ||
+                  error.code === 'UNSUPPORTED_PROVIDER');
+
+              if (isNonRetryableConfigError) {
+                throw error;
+              }
+
+              persistedJobs = await prisma.jobPosting.findMany({
+                where: {
+                  portalId: portalRun.portalId,
+                  isActive: true,
+                },
+                select: jobForMatchingSelect,
+              });
+
+              if (persistedJobs.length === 0) {
+                throw error;
+              } else {
+                cachedFailure =
+                  error instanceof ProviderAdapterError
+                    ? error
+                    : new ProviderAdapterError({
+                        code: 'UPSTREAM_UNAVAILABLE',
+                        message: 'The live provider was temporarily unavailable.',
+                        retryable: true,
+                      });
+                providerJobs = persistedJobs;
+              }
+            }
           }
 
           const matchingResults = persistedJobs.flatMap((job) => {
@@ -669,6 +772,12 @@ export async function executeJobSearchRun({
             await prisma.jobSearchResult.createMany({
               data: matchingResults,
               skipDuplicates: true,
+            });
+
+            await upsertUserJobMatches({
+              userId,
+              matches: matchingResults,
+              matchedAt: new Date(),
             });
           }
 
@@ -776,6 +885,10 @@ export async function executeJobSearchRun({
         failedPortalCount,
       };
     });
+
+    if (finalResult.resultCount > 0) {
+      revalidatePath('/dashboard');
+    }
 
     return {
       searchRunId,

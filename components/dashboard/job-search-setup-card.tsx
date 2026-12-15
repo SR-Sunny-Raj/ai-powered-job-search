@@ -6,6 +6,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
+import { DEFAULT_MAILING_PREFERENCES } from '@/features/mailing-preferences/constants';
 
 export type JobPreferenceSetupSummary = {
   jobTitleCount: number;
@@ -14,8 +15,16 @@ export type JobPreferenceSetupSummary = {
   additionalFilterCount: number;
 };
 
+export type MailingPreferenceSetupSummary = {
+  enabled: boolean;
+  frequency: 'DAILY' | 'WEEKLY';
+  minMatchScore: number;
+  maxJobsPerDigest: number;
+};
+
 type JobSearchSetupCardProps = {
   jobPreferenceSummary: JobPreferenceSetupSummary | null;
+  mailingPreferenceSummary: MailingPreferenceSetupSummary | null;
   resumeSummary: {
     originalFilename: string;
   } | null;
@@ -38,8 +47,23 @@ function formatCount(count: number, singular: string, plural = `${singular}s`) {
 
 export function JobSearchSetupCard({
   jobPreferenceSummary,
+  mailingPreferenceSummary,
   resumeSummary,
 }: JobSearchSetupCardProps) {
+  const effectiveMailingPreference =
+    mailingPreferenceSummary ?? DEFAULT_MAILING_PREFERENCES;
+  const mailingStatus = !effectiveMailingPreference.enabled
+    ? 'Paused'
+    : effectiveMailingPreference.frequency === 'WEEKLY'
+      ? 'Weekly'
+      : 'Daily';
+  const mailingDescription = !effectiveMailingPreference.enabled
+    ? 'Job match digest emails are currently paused.'
+    : `New matches scoring ${effectiveMailingPreference.minMatchScore}%+ from followed portals are emailed ${
+        effectiveMailingPreference.frequency === 'WEEKLY'
+          ? 'once per week'
+          : 'once per day'
+      } (up to ${effectiveMailingPreference.maxJobsPerDigest}).`;
   const preferenceStatus = jobPreferenceSummary
     ? formatCount(jobPreferenceSummary.jobTitleCount, 'target role')
     : 'Not configured';
@@ -68,12 +92,13 @@ export function JobSearchSetupCard({
     },
     {
       title: 'Mailing preference',
-      status: 'Daily',
-      description:
-        'New matches from supported followed portals are emailed once per day.',
+      status: mailingStatus,
+      description: mailingDescription,
       icon: Mail,
       iconContainer: 'bg-sky-50',
       iconColor: 'text-sky-600',
+      href: '/mailing-preferences',
+      actionLabel: 'Edit preferences',
     },
     {
       title: 'Resume',
@@ -96,7 +121,7 @@ export function JobSearchSetupCard({
           Job search setup
         </h2>
 
-        <p className="row-start-2 col-span-2 mt-1 max-w-[284px] text-sm text-muted-foreground sm:max-w-none">
+        <p className="row-start-2 col-span-2 mt-1 max-w-71 text-sm text-muted-foreground sm:max-w-none">
           Configuration that will power matching and personalized digests
         </p>
 

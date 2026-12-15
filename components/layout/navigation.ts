@@ -59,8 +59,8 @@ export const navigationItems: NavigationItem[] = [
   },
   {
     title: 'Mailing Preference',
+    href: '/mailing-preferences',
     icon: Mail,
     description: 'Configure job alert delivery preferences.',
-    soon: true,
   },
 ];

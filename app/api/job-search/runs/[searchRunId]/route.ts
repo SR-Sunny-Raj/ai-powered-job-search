@@ -5,7 +5,7 @@ import {
 import { getJobSearchProgress } from '@/features/job-search/server/get-job-search-progress';
 import { auth } from '@/lib/auth/auth';
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 type JobSearchRouteContext = {
   params: Promise<{

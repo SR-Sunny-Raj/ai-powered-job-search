@@ -21,16 +21,19 @@ import {
 } from '@/features/job-search/providers/types';
 
 const PAGE_SIZE = 20;
-const MAX_POSTINGS = 200;
+const MAX_POSTINGS = 500;
 const INDIA_LOCATION_NAMES = [
   ...(techHubNamesByCountry.get('IN')?.keys() ?? []),
   'Bangalore',
 ].map((city) => city.toLocaleLowerCase());
 const DETAIL_CONCURRENCY = 2;
-const WORKDAY_REQUEST_INTERVAL_MS = 300;
-let workdayRequestQueue = Promise.resolve();
-let nextWorkdayRequestAt = 0;
+const WORKDAY_REQUEST_INTERVAL_MS = 350;
+const workdayQueuesByOrigin = new Map<
+  string,
+  { queue: Promise<void>; nextAt: number }
+>();
 const workdaySessionCookies = new Map<string, string>();
+const workdayCsrfTokens = new Map<string, string>();
 
 type WorkdayConfiguration = {
   tenant: string;
@@ -216,23 +219,30 @@ function normalizePosting(
 }
 
 async function scheduleWorkdayRequest<T>({
+  origin,
   operation,
   signal,
 }: {
+  origin: string;
   operation: () => Promise<T>;
   signal: AbortSignal;
 }) {
-  const previousRequest = workdayRequestQueue;
+  const entry = workdayQueuesByOrigin.get(origin) ?? {
+    queue: Promise.resolve(),
+    nextAt: 0,
+  };
+  const previousRequest = entry.queue;
   let releaseRequest: () => void = () => undefined;
 
-  workdayRequestQueue = new Promise<void>((resolve) => {
+  entry.queue = new Promise<void>((resolve) => {
     releaseRequest = resolve;
   });
+  workdayQueuesByOrigin.set(origin, entry);
 
   await previousRequest;
 
   try {
-    const waitMs = Math.max(nextWorkdayRequestAt - Date.now(), 0);
+    const waitMs = Math.max(entry.nextAt - Date.now(), 0);
 
     if (waitMs > 0) {
       await new Promise<void>((resolve, reject) => {
@@ -261,7 +271,7 @@ async function scheduleWorkdayRequest<T>({
 
     return await operation();
   } finally {
-    nextWorkdayRequestAt = Date.now() + WORKDAY_REQUEST_INTERVAL_MS;
+    entry.nextAt = Date.now() + WORKDAY_REQUEST_INTERVAL_MS;
     releaseRequest();
   }
 }
@@ -277,6 +287,14 @@ function updateWorkdaySessionCookies(
 
   if (cookies.length > 0) {
     workdaySessionCookies.set(origin, cookies.join('; '));
+
+    for (const cookie of cookies) {
+      const [name, ...rest] = cookie.split('=');
+
+      if (name?.trim() === 'CALYPSO_CSRF_TOKEN' && rest.length > 0) {
+        workdayCsrfTokens.set(origin, rest.join('=').trim());
+      }
+    }
   }
 }
 
@@ -288,47 +306,48 @@ async function bootstrapWorkdaySession(
   const site = pathParts[3];
 
   if (!site) {
-    throw new ProviderAdapterError({
-      code: 'INVALID_CONFIGURATION',
-      message: 'The Workday request does not contain a career site.',
-      retryable: false,
-    });
+    return;
   }
 
   const landingUrl = new URL(
     `/${encodeURIComponent(decodeURIComponent(site))}`,
     requestUrl.origin,
   );
-  const response = await scheduleWorkdayRequest({
-    signal,
-    operation: () =>
-      fetch(landingUrl, {
-        method: 'GET',
-        headers: {
-          Accept: 'text/html,application/xhtml+xml',
-          'Accept-Language': 'en-US,en;q=0.9',
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
-        },
-        cache: 'no-store',
-        redirect: 'follow',
-        signal,
-      }),
-  });
 
-  if (!response.ok) {
-    throw new ProviderAdapterError({
-      code: 'UPSTREAM_UNAVAILABLE',
-      message: `Workday session initialization returned HTTP ${response.status}.`,
-      retryable: response.status === 429 || response.status >= 500,
-      status: response.status,
-      retryAfterMs: parseRetryAfterMs(
-        response.headers.get('retry-after'),
-      ),
+  try {
+    const response = await scheduleWorkdayRequest({
+      origin: requestUrl.origin,
+      signal,
+      operation: () =>
+        fetch(landingUrl, {
+          method: 'GET',
+          headers: {
+            Accept: 'text/html,application/xhtml+xml',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+          },
+          cache: 'no-store',
+          redirect: 'follow',
+          signal,
+        }),
     });
-  }
 
-  updateWorkdaySessionCookies(requestUrl.origin, response);
+    if (response.ok) {
+      updateWorkdaySessionCookies(requestUrl.origin, response);
+    }
+  } catch {
+    // Best-effort session bootstrap; let the API request determine final error status.
+  }
+}
+
+function getWorkdayReferer(requestUrl: URL) {
+  const pathParts = requestUrl.pathname.split('/').filter(Boolean);
+  const site = pathParts[3];
+
+  return site
+    ? `${requestUrl.origin}/${encodeURIComponent(decodeURIComponent(site))}`
+    : `${requestUrl.origin}/`;
 }
 
 async function requestJsonOnce({
@@ -345,6 +364,7 @@ async function requestJsonOnce({
 
   try {
     response = await scheduleWorkdayRequest({
+      origin: requestUrl.origin,
       signal,
       operation: () =>
         fetch(url, {
@@ -353,13 +373,19 @@ async function requestJsonOnce({
             Accept: 'application/json',
             'Accept-Language': 'en-US,en;q=0.9',
             Origin: requestUrl.origin,
-            Referer: `${requestUrl.origin}/`,
+            Referer: getWorkdayReferer(requestUrl),
             'User-Agent':
               'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
             ...(workdaySessionCookies.has(requestUrl.origin)
               ? {
                   Cookie:
                     workdaySessionCookies.get(requestUrl.origin) ?? '',
+                }
+              : {}),
+            ...(workdayCsrfTokens.has(requestUrl.origin)
+              ? {
+                  'X-CALYPSO-CSRF-TOKEN':
+                    workdayCsrfTokens.get(requestUrl.origin) ?? '',
                 }
               : {}),
             ...(body === undefined
@@ -400,6 +426,7 @@ async function requestJsonOnce({
 
   if (response.status === 429) {
     workdaySessionCookies.delete(requestUrl.origin);
+    workdayCsrfTokens.delete(requestUrl.origin);
     await bootstrapWorkdaySession(requestUrl, signal);
 
     throw new ProviderAdapterError({
@@ -407,9 +434,28 @@ async function requestJsonOnce({
       message: 'Workday temporarily rate-limited this request.',
       retryable: true,
       status: response.status,
-      retryAfterMs: parseRetryAfterMs(
-        response.headers.get('retry-after'),
+      retryAfterMs: Math.max(
+        parseRetryAfterMs(response.headers.get('retry-after')) ?? 0,
+        2_000,
       ),
+    });
+  }
+
+  if (
+    response.status === 400 ||
+    response.status === 401 ||
+    response.status === 403 ||
+    response.status === 422
+  ) {
+    workdaySessionCookies.delete(requestUrl.origin);
+    workdayCsrfTokens.delete(requestUrl.origin);
+    await bootstrapWorkdaySession(requestUrl, signal);
+
+    throw new ProviderAdapterError({
+      code: 'UPSTREAM_UNAVAILABLE',
+      message: `Workday returned HTTP ${response.status}.`,
+      retryable: true,
+      status: response.status,
     });
   }
 
@@ -454,23 +500,57 @@ async function fetchWorkdayJobs({
 }: FetchProviderJobsInput): Promise<ProviderFetchResult> {
   const configuration = requireConfiguration(providerKey);
   const postingsByPath = new Map<string, WorkdayPosting>();
+  const jobsUrl = `${getBaseUrl(configuration)}/wday/cxs/${encodeURIComponent(
+    configuration.tenant,
+  )}/${encodeURIComponent(configuration.site)}/jobs`;
   let offset = 0;
   let total: number | null = null;
+  let searchText = 'India';
 
   do {
-    const payload = await requestJson({
-      url: `${getBaseUrl(configuration)}/wday/cxs/${encodeURIComponent(
-        configuration.tenant,
-      )}/${encodeURIComponent(configuration.site)}/jobs`,
-      signal,
-      body: {
-        appliedFacets: {},
-        limit: PAGE_SIZE,
-        offset,
-        searchText: 'India',
-      },
-    });
-    const page = parseListResponse(payload);
+    let page: WorkdayListResponse;
+
+    try {
+      const payload = await requestJson({
+        url: jobsUrl,
+        signal,
+        body: {
+          appliedFacets: {},
+          limit: PAGE_SIZE,
+          offset,
+          searchText,
+        },
+      });
+
+      page = parseListResponse(payload);
+    } catch (error) {
+      if (postingsByPath.size > 0) {
+        break;
+      }
+
+      throw error;
+    }
+
+    if (
+      offset === 0 &&
+      searchText === 'India' &&
+      page.total === 0 &&
+      page.jobPostings.length === 0
+    ) {
+      searchText = '';
+      const unfilteredPayload = await requestJson({
+        url: jobsUrl,
+        signal,
+        body: {
+          appliedFacets: {},
+          limit: PAGE_SIZE,
+          offset: 0,
+          searchText: '',
+        },
+      });
+
+      page = parseListResponse(unfilteredPayload);
+    }
 
     total ??= page.total;
 
@@ -517,56 +597,57 @@ async function enrichWorkdayJobs({
     },
     async () => {
       while (nextIndex < jobs.length) {
+        if (signal.aborted) {
+          break;
+        }
+
         const currentIndex = nextIndex;
         nextIndex += 1;
         const job = jobs[currentIndex];
-        const payload = await requestJson({
-          url: `${getBaseUrl(configuration)}/wday/cxs/${encodeURIComponent(
-            configuration.tenant,
-          )}/${encodeURIComponent(configuration.site)}${job.sourceJobId}`,
-          signal,
-        });
 
-        if (!isRecord(payload) || !isRecord(payload.jobPostingInfo)) {
-          throw new ProviderAdapterError({
-            code: 'INVALID_RESPONSE',
-            message: 'Workday returned invalid job details.',
-            retryable: false,
+        try {
+          const payload = await requestJson({
+            url: `${getBaseUrl(configuration)}/wday/cxs/${encodeURIComponent(
+              configuration.tenant,
+            )}/${encodeURIComponent(configuration.site)}${job.sourceJobId}`,
+            signal,
           });
+
+          if (!isRecord(payload) || !isRecord(payload.jobPostingInfo)) {
+            continue;
+          }
+
+          const descriptionHtml = optionalString(
+            payload.jobPostingInfo.jobDescription,
+          );
+          const locationText =
+            optionalString(payload.jobPostingInfo.location) ??
+            job.locationText;
+          const publishedValue = optionalString(
+            payload.jobPostingInfo.startDate,
+          );
+          const publishedAt = publishedValue
+            ? new Date(publishedValue)
+            : job.publishedAt;
+
+          if (publishedAt && Number.isNaN(publishedAt.getTime())) {
+            continue;
+          }
+
+          enrichedJobs[currentIndex] = {
+            ...job,
+            descriptionText: descriptionHtml
+              ? htmlToPlainText(descriptionHtml)
+              : job.descriptionText,
+            locationText,
+            countryCode: isIndiaLocation(locationText)
+              ? 'IN'
+              : job.countryCode,
+            publishedAt,
+          };
+        } catch {
+          // Detail enrichment is best-effort; keep the list-level job entry.
         }
-
-        const descriptionHtml = optionalString(
-          payload.jobPostingInfo.jobDescription,
-        );
-        const locationText =
-          optionalString(payload.jobPostingInfo.location) ??
-          job.locationText;
-        const publishedValue = optionalString(
-          payload.jobPostingInfo.startDate,
-        );
-        const publishedAt = publishedValue
-          ? new Date(publishedValue)
-          : job.publishedAt;
-
-        if (publishedAt && Number.isNaN(publishedAt.getTime())) {
-          throw new ProviderAdapterError({
-            code: 'INVALID_RESPONSE',
-            message: 'Workday returned an invalid job posting date.',
-            retryable: false,
-          });
-        }
-
-        enrichedJobs[currentIndex] = {
-          ...job,
-          descriptionText: descriptionHtml
-            ? htmlToPlainText(descriptionHtml)
-            : job.descriptionText,
-          locationText,
-          countryCode: isIndiaLocation(locationText)
-            ? 'IN'
-            : job.countryCode,
-          publishedAt,
-        };
       }
     },
   );

@@ -37,8 +37,11 @@ export function DashboardSummary(props: DashboardSummaryProps) {
           <div className="mb-3 flex items-start gap-3 lg:items-center">
             <span
               aria-hidden="true"
-              className="mt-1 size-2 shrink-0 rounded-full bg-gold ring-4 ring-gold/15 lg:mt-0"
-            />
+              className="relative mt-1 flex size-2 shrink-0 lg:mt-0"
+            >
+              <span className="absolute -inset-1 inline-flex animate-ping rounded-full bg-gold/45 [animation-duration:2.5s]" />
+              <span className="relative inline-flex size-2 rounded-full bg-gold ring-4 ring-gold/15" />
+            </span>
 
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-gold">
               Job search overview

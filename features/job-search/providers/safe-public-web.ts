@@ -150,7 +150,15 @@ export async function fetchSafePublicText({
   }
 
   const resolvedAddress = await resolvePublicAddress(parsedUrl.hostname);
-  const pinnedLookup: LookupFunction = (_hostname, _options, callback) => {
+  const pinnedLookup: LookupFunction = (_hostname, options, callback) => {
+    if (options && typeof options === 'object' && options.all) {
+      (callback as unknown as (err: null, addresses: LookupAddress[]) => void)(
+        null,
+        [{ address: resolvedAddress.address, family: resolvedAddress.family }],
+      );
+      return;
+    }
+
     callback(
       null,
       resolvedAddress.address,
