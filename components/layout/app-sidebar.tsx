@@ -54,6 +54,7 @@ export function AppSidebar({
               alt="AI Powered Job Search"
               width={36}
               height={36}
+              loading="eager"
               className="size-9 object-contain drop-shadow-[0_8px_14px_rgba(194,65,12,0.35)]"
             />
           </button>
@@ -65,6 +66,7 @@ export function AppSidebar({
                 alt="AI Powered Job Search"
                 width={40}
                 height={40}
+                loading="eager"
                 className="size-10 shrink-0 object-contain drop-shadow-[0_8px_14px_rgba(194,65,12,0.35)]"
               />
               <div className="min-w-0">

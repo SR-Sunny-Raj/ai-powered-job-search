@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import { PortalProvider, PortalStatus } from '@/app/generated/prisma/enums';
 import { probeStructuredWebPortal } from '@/features/job-search/providers/structured-web';
 import { ProviderAdapterError } from '@/features/job-search/providers/types';
+import { discoverPortalAdapterWithAi } from '@/features/portals/server/discover-portal-adapter-with-ai';
 import { auth } from '@/lib/auth/auth';
 import { prisma } from '@/lib/db/prisma';
 import { detectJobProvider } from '@/lib/portals/detect-job-provider';
@@ -45,6 +46,7 @@ function refreshPortalViews() {
 async function resolvePrivatePortalConfiguration(
   canonicalUrl: string,
   companyName: string,
+  { forceReprobe = false }: { forceReprobe?: boolean } = {},
 ) {
   const detectedProvider = detectJobProvider(canonicalUrl);
 
@@ -65,37 +67,57 @@ async function resolvePrivatePortalConfiguration(
   });
 
   if (
+    !forceReprobe &&
     existingPortal &&
     isSearchablePortalStatus(existingPortal.status) &&
     existingPortal.provider &&
     existingPortal.providerKey?.trim()
   ) {
+    console.info(
+      `Portal ${canonicalUrl} is already searchable (${existingPortal.status} / ${existingPortal.provider}); skipping probe.`,
+    );
     return null;
   }
 
   try {
-    await probeStructuredWebPortal({
+    const hasStructuredJobs = await probeStructuredWebPortal({
       careerUrl: canonicalUrl,
       companyName,
       signal: AbortSignal.timeout(15_000),
     });
 
-    return {
-      canonicalUrl,
-      provider: PortalProvider.STRUCTURED_WEB,
-      providerKey: canonicalUrl,
-      status: PortalStatus.PARTIAL,
-    };
+    if (hasStructuredJobs) {
+      return {
+        canonicalUrl,
+        provider: PortalProvider.STRUCTURED_WEB,
+        providerKey: canonicalUrl,
+        status: PortalStatus.PARTIAL,
+      };
+    }
+
+    console.info(
+      `Structured portal probe found 0 jobs for ${canonicalUrl}; trying AI adapter discovery.`,
+    );
+    return discoverPortalAdapterWithAi({ canonicalUrl, companyName });
   } catch (error) {
     if (error instanceof ProviderAdapterError) {
+      console.info(
+        `Structured portal probe failed (${error.code}) for ${canonicalUrl}; trying AI adapter discovery.`,
+      );
+      const discovered = await discoverPortalAdapterWithAi({
+        canonicalUrl,
+        companyName,
+      });
+
+      if (discovered) {
+        return discovered;
+      }
+
       if (
         error.code === 'UNSUPPORTED_PROVIDER' ||
-        error.code === 'INVALID_CONFIGURATION'
+        error.code === 'INVALID_CONFIGURATION' ||
+        error.code === 'PROVIDER_NOT_FOUND'
       ) {
-        console.info(
-          'Structured portal probe rejected public crawl:',
-          error.code,
-        );
         return null;
       }
 
@@ -482,6 +504,7 @@ export async function updatePrivatePortal(input: {
   const providerConfiguration = await resolvePrivatePortalConfiguration(
     normalizedUrl.canonicalUrl,
     companyName,
+    { forceReprobe: true },
   );
   const destinationUrl =
     providerConfiguration?.canonicalUrl ?? normalizedUrl.canonicalUrl;

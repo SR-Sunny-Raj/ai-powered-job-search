@@ -53,6 +53,7 @@ export function AuthShell({
             alt="AI Powered Job Search"
             width={44}
             height={44}
+            loading="eager"
             className="size-11 shrink-0 object-contain drop-shadow-[0_8px_14px_rgba(194,65,12,0.35)]"
           />
 
@@ -122,6 +123,7 @@ export function AuthShell({
               alt="AI Powered Job Search"
               width={40}
               height={40}
+              loading="eager"
               className="size-10 shrink-0 object-contain drop-shadow-[0_8px_14px_rgba(194,65,12,0.35)]"
             />
 

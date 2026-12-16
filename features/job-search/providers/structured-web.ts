@@ -9,6 +9,7 @@ import {
 } from '@/app/generated/prisma/enums';
 import { techHubNamesByCountry } from '@/lib/locations/tech-hubs';
 import { detectJobProvider } from '@/lib/portals/detect-job-provider';
+import { extractJobsWithAiFallback } from './extract-jobs-with-ai';
 import { htmlToPlainText } from './html-to-plain-text';
 import { fetchSafePublicText } from './safe-public-web';
 import {
@@ -647,13 +648,21 @@ async function crawlStructuredJobs({
   maxJobPages: number;
 }) {
   const robotsUrl = new URL('/robots.txt', careerUrl);
-  const robotsResponse = await fetchSafePublicText({
-    url: robotsUrl.toString(),
-    signal,
-    maxBytes: 100_000,
-    allowNotFound: true,
-  });
-  const robots = parseRobots(robotsResponse.text, careerUrl);
+  let robots = { disallowed: [] as string[], sitemaps: [] as string[] };
+
+  try {
+    const robotsResponse = await fetchSafePublicText({
+      url: robotsUrl.toString(),
+      signal,
+      maxBytes: 100_000,
+      allowNotFound: true,
+    });
+    robots = parseRobots(robotsResponse.text, careerUrl);
+  } catch (error) {
+    if (signal.aborted) {
+      throw error;
+    }
+  }
 
   if (isRobotsDisallowed(careerUrl, robots.disallowed)) {
     throw new ProviderAdapterError({
@@ -663,11 +672,67 @@ async function crawlStructuredJobs({
     });
   }
 
-  const initialResponse = await fetchSafePublicText({
-    url: careerUrl.toString(),
-    signal,
-    maxBytes: PAGE_MAX_BYTES,
-  });
+  let initialResponse;
+  try {
+    initialResponse = await fetchSafePublicText({
+      url: careerUrl.toString(),
+      signal,
+      maxBytes: PAGE_MAX_BYTES,
+    });
+  } catch (error) {
+    const firecrawlKey = process.env.FIRECRAWL_API_KEY?.trim().replace(
+      /^['"]|['"]$/g,
+      '',
+    );
+    if (
+      firecrawlKey &&
+      error instanceof ProviderAdapterError &&
+      error.status === 403
+    ) {
+      console.info(
+        `Structured crawl hit HTTP 403 for ${careerUrl.toString()}; falling back to Firecrawl.`,
+      );
+      const firecrawlResponse = await fetch(
+        'https://api.firecrawl.dev/v2/scrape',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${firecrawlKey}`,
+          },
+          body: JSON.stringify({
+            url: careerUrl.toString(),
+            formats: ['html'],
+            waitFor: 2500,
+          }),
+          signal,
+        },
+      );
+
+      if (firecrawlResponse.ok) {
+        const payload = (await firecrawlResponse.json()) as {
+          data?: { html?: string };
+        };
+        if (typeof payload.data?.html === 'string' && payload.data.html) {
+          initialResponse = {
+            url: careerUrl.toString(),
+            status: 200,
+            contentType: 'text/html',
+            text: payload.data.html,
+          };
+        }
+      } else {
+        const errorText = await firecrawlResponse.text().catch(() => '');
+        console.warn(
+          `Firecrawl fallback failed (${firecrawlResponse.status}) for ${careerUrl.toString()}: ${errorText.slice(0, 200)}`,
+        );
+      }
+    }
+
+    if (!initialResponse) {
+      throw error;
+    }
+  }
   const initial = parseHtmlJobs(
     initialResponse.text,
     new URL(initialResponse.url),
@@ -916,6 +981,20 @@ async function crawlStructuredJobs({
       if (slugJob && !jobs.has(slugJob.sourceJobId)) {
         jobs.set(slugJob.sourceJobId, slugJob);
       }
+    }
+  }
+
+  if (jobs.size === 0 && !signal.aborted) {
+    const aiJobs = await extractJobsWithAiFallback({
+      careerUrl: initialResponse.url,
+      companyName,
+      initialHtml: initialResponse.text,
+      initialLinks: initial.links,
+      signal,
+    });
+
+    for (const job of aiJobs) {
+      jobs.set(job.sourceJobId, job);
     }
   }
 

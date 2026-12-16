@@ -9,6 +9,7 @@ type GenerateAiJsonInput = {
   systemPrompt: string;
   userPrompt: string;
   file?: AiInlineFile;
+  models?: string[];
   onError?: (message: string) => void;
 };
 
@@ -92,19 +93,27 @@ async function callGeminiJson<T>({
   return JSON.parse(stripCodeFences(text)) as T;
 }
 
-async function callOpenAiJson<T>({
+async function callOpenAiCompatibleJson<T>({
+  endpoint,
+  model,
+  providerLabel,
   apiKey,
   systemPrompt,
   userPrompt,
-}: GenerateAiJsonInput & { apiKey: string }): Promise<T | null> {
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+}: GenerateAiJsonInput & {
+  endpoint: string;
+  model: string;
+  providerLabel: string;
+  apiKey: string;
+}): Promise<T | null> {
+  const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: 'gpt-4o-mini',
+      model,
       temperature: 0.2,
       response_format: { type: 'json_object' },
       messages: [
@@ -116,7 +125,7 @@ async function callOpenAiJson<T>({
   });
 
   if (!response.ok) {
-    throw new Error(`OpenAI API failed with status ${response.status}`);
+    throw new Error(`${providerLabel} API failed with status ${response.status}`);
   }
 
   const payload = (await response.json()) as {
@@ -183,7 +192,7 @@ async function discoverGeminiModel(apiKey: string): Promise<string | null> {
 
 export async function generateAiJson<T>(
   input: GenerateAiJsonInput,
-): Promise<{ data: T; provider: 'gemini' | 'openai' } | null> {
+): Promise<{ data: T; provider: 'gemini' | 'groq' | 'openai' } | null> {
   const configuredModel = process.env.GEMINI_MODEL?.trim();
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   let lastError: string | null = null;
@@ -191,11 +200,13 @@ export async function generateAiJson<T>(
     const triedModels = new Set<string>();
     const defaultModels = [
       ...(configuredModel ? [configuredModel] : []),
-      'gemini-2.5-flash',
-      'gemini-flash-latest',
-      'gemini-2.5-flash-lite',
-      'gemini-2.0-flash',
-      'gemini-3.7-flash',
+      ...(input.models ?? [
+        'gemini-2.5-flash',
+        'gemini-flash-latest',
+        'gemini-2.5-flash-lite',
+        'gemini-2.0-flash',
+        'gemini-3.7-flash',
+      ]),
     ];
 
     for (const model of defaultModels) {
@@ -240,10 +251,47 @@ export async function generateAiJson<T>(
     lastError = 'GEMINI_API_KEY is not set in environment.';
   }
 
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  if (groqKey) {
+    const configuredGroqModel = process.env.GROQ_MODEL?.trim();
+    const groqModels = Array.from(
+      new Set([
+        ...(configuredGroqModel ? [configuredGroqModel] : []),
+        'openai/gpt-oss-120b',
+        'qwen/qwen3.8-27b',
+        'openai/gpt-oss-20b',
+      ]),
+    );
+
+    for (const model of groqModels) {
+      try {
+        const data = await callOpenAiCompatibleJson<T>({
+          ...input,
+          endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+          model,
+          providerLabel: 'Groq',
+          apiKey: groqKey,
+        });
+        if (data) {
+          return { data, provider: 'groq' };
+        }
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : String(error);
+        console.error(`Groq (${model}) structured generation failed:`, error);
+      }
+    }
+  }
+
   const openAiKey = process.env.OPENAI_API_KEY?.trim();
   if (openAiKey) {
     try {
-      const data = await callOpenAiJson<T>({ ...input, apiKey: openAiKey });
+      const data = await callOpenAiCompatibleJson<T>({
+        ...input,
+        endpoint: 'https://api.openai.com/v1/chat/completions',
+        model: 'gpt-4o-mini',
+        providerLabel: 'OpenAI',
+        apiKey: openAiKey,
+      });
       if (data) {
         return { data, provider: 'openai' };
       }

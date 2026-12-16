@@ -459,6 +459,52 @@ function detectComeet(url: URL): DetectedJobProvider | null {
   };
 }
 
+function detectIcims(url: URL): DetectedJobProvider | null {
+  if (!url.hostname.toLocaleLowerCase().endsWith('.icims.com')) {
+    return null;
+  }
+
+  const canonicalUrl = `https://${url.hostname}/jobs/search?ss=1`;
+
+  return {
+    canonicalUrl,
+    provider: PortalProvider.CUSTOM,
+    providerKey: `icims:${canonicalUrl}`,
+  };
+}
+
+function detectSuccessFactors(url: URL): DetectedJobProvider | null {
+  const host = url.hostname.toLocaleLowerCase();
+  if (
+    !host.endsWith('.successfactors.com') &&
+    !host.endsWith('.successfactors.eu')
+  ) {
+    return null;
+  }
+
+  const canonicalUrl = `https://${url.hostname}${url.pathname}${url.search}`;
+
+  return {
+    canonicalUrl,
+    provider: PortalProvider.CUSTOM,
+    providerKey: `successfactors:${canonicalUrl}`,
+  };
+}
+
+function detectTaleo(url: URL): DetectedJobProvider | null {
+  if (!url.hostname.toLocaleLowerCase().endsWith('.taleo.net')) {
+    return null;
+  }
+
+  const canonicalUrl = `https://${url.hostname}${url.pathname}${url.search}`;
+
+  return {
+    canonicalUrl,
+    provider: PortalProvider.CUSTOM,
+    providerKey: `taleo:${canonicalUrl}`,
+  };
+}
+
 export function detectJobProvider(
   canonicalUrl: string,
 ): DetectedJobProvider | null {
@@ -485,6 +531,9 @@ export function detectJobProvider(
     detectManatal(url) ??
     detectComeet(url) ??
     detectEightfold(url) ??
+    detectIcims(url) ??
+    detectSuccessFactors(url) ??
+    detectTaleo(url) ??
     detectKnownCustomFeed(url)
   );
 }

@@ -6,6 +6,7 @@ import {
   PortalProvider,
 } from '@/app/generated/prisma/enums';
 import { htmlToPlainText } from '@/features/job-search/providers/html-to-plain-text';
+import { structuredWebJobProvider } from '@/features/job-search/providers/structured-web';
 import {
   inferCountryCode,
   normalizeEmploymentType,
@@ -447,6 +448,23 @@ async function fetchCustomJobs(input: FetchProviderJobsInput) {
 
   if (input.providerKey === 'cognizant-india') {
     return fetchCognizantJobs(input);
+  }
+
+  if (
+    input.providerKey.startsWith('icims:') ||
+    input.providerKey.startsWith('successfactors:') ||
+    input.providerKey.startsWith('taleo:')
+  ) {
+    const targetUrl = input.providerKey.slice(input.providerKey.indexOf(':') + 1);
+    const resolvedUrl = input.providerKey.startsWith('icims:')
+      ? `${new URL(targetUrl).origin}/jobs/search?ss=1&in_iframe=1`
+      : targetUrl;
+
+    return structuredWebJobProvider.fetchJobs({
+      providerKey: resolvedUrl,
+      companyName: input.companyName,
+      signal: input.signal,
+    });
   }
 
   throw new ProviderAdapterError({

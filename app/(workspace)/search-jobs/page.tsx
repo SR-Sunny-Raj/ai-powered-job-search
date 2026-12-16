@@ -19,21 +19,30 @@ const emptyFilters: JobPreferencesInput = {
   employmentTypes: [], seniorityLevels: [],
 };
 
-export default async function SearchJobsPage() {
-  const viewer = await getWorkspaceViewer();
-
+export default function SearchJobsPage() {
   return (
-    <SearchJobsLayout isGuest={viewer.kind === 'guest'}>
-      <Suspense
-        fallback={
+    <Suspense
+      fallback={
+        <div className="mx-auto w-full max-w-6xl space-y-6">
+          <div className="h-24 animate-pulse rounded-2xl bg-muted" />
           <div
             aria-label="Loading search portal selection"
             className="h-72 animate-pulse rounded-2xl bg-muted"
           />
-        }
-      >
-        <SearchJobsPortalOptions viewer={viewer} />
-      </Suspense>
+        </div>
+      }
+    >
+      <SearchJobsContent />
+    </Suspense>
+  );
+}
+
+async function SearchJobsContent() {
+  const viewer = await getWorkspaceViewer();
+
+  return (
+    <SearchJobsLayout isGuest={viewer.kind === 'guest'}>
+      <SearchJobsPortalOptions viewer={viewer} />
     </SearchJobsLayout>
   );
 }
