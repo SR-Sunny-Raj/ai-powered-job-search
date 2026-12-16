@@ -5,15 +5,25 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Search } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 
-export function PortalNameSearch({ initialQuery }: { initialQuery: string }) {
+export function PortalNameSearch({
+  initialQuery,
+  value,
+  onValueChange,
+}: {
+  initialQuery: string;
+  value?: string;
+  onValueChange?: (value: string) => void;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const [prevInitialQuery, setPrevInitialQuery] = useState(initialQuery);
-  const [query, setQuery] = useState(initialQuery);
+  const [internalQuery, setInternalQuery] = useState(initialQuery);
+  const isControlled = typeof value === 'string' && Boolean(onValueChange);
+  const query = isControlled ? value : internalQuery;
 
-  if (initialQuery !== prevInitialQuery) {
+  if (!isControlled && initialQuery !== prevInitialQuery) {
     setPrevInitialQuery(initialQuery);
-    setQuery(initialQuery);
+    setInternalQuery(initialQuery);
   }
 
   useEffect(() => {
@@ -32,13 +42,20 @@ export function PortalNameSearch({ initialQuery }: { initialQuery: string }) {
       }
 
       const search = params.toString();
-      router.replace(search ? `${pathname}?${search}` : pathname, {
+      const nextUrl = search ? `${pathname}?${search}` : pathname;
+
+      if (isControlled) {
+        window.history.replaceState(null, '', nextUrl);
+        return;
+      }
+
+      router.replace(nextUrl, {
         scroll: false,
       });
-    }, 250);
+    }, isControlled ? 150 : 250);
 
     return () => window.clearTimeout(timeoutId);
-  }, [pathname, query, router]);
+  }, [isControlled, pathname, query, router]);
 
   return (
     <div className="relative mb-6 w-full">
@@ -48,7 +65,14 @@ export function PortalNameSearch({ initialQuery }: { initialQuery: string }) {
       />
       <Input
         value={query}
-        onChange={(event) => setQuery(event.target.value)}
+        onChange={(event) => {
+          const nextValue = event.target.value;
+          if (onValueChange) {
+            onValueChange(nextValue);
+          } else {
+            setInternalQuery(nextValue);
+          }
+        }}
         placeholder="Search company names"
         aria-label="Search company names"
         className="h-10 w-full pl-9"

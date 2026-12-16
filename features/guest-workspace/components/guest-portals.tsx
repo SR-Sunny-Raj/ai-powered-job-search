@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useDeferredValue, useState } from 'react';
 import Link from 'next/link';
 import { Building2, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -55,6 +55,8 @@ export function GuestPortals({ catalogPortals, initialQuery }: GuestPortalsProps
   } = useGuestWorkspace();
 
   const [actionError, setActionError] = useState('');
+  const [query, setQuery] = useState(initialQuery);
+  const deferredQuery = useDeferredValue(query.trim());
 
   if (!isReady) {
     return (
@@ -93,11 +95,11 @@ export function GuestPortals({ catalogPortals, initialQuery }: GuestPortalsProps
       firstPortal.url.localeCompare(secondPortal.url),
   );
 
-  const visibleRows = initialQuery
+  const visibleRows = deferredQuery
     ? rows.filter((portal) =>
         portal.name
           .toLocaleLowerCase()
-          .includes(initialQuery.toLocaleLowerCase()),
+          .includes(deferredQuery.toLocaleLowerCase()),
       )
     : rows;
   const selectedRows = visibleRows.filter((portal) => portal.selected);
@@ -209,7 +211,11 @@ export function GuestPortals({ catalogPortals, initialQuery }: GuestPortalsProps
         <GuestAddPortalDialog />
       </header>
 
-      <PortalNameSearch initialQuery={initialQuery} />
+      <PortalNameSearch
+        initialQuery={initialQuery}
+        value={query}
+        onValueChange={setQuery}
+      />
 
       <section
         aria-label="Guest portal selection status"
