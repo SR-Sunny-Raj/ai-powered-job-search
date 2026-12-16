@@ -28,8 +28,9 @@ import {
 } from '@/features/job-search/providers/types';
 import { prisma } from '@/lib/db/prisma';
 
-const PORTAL_CONCURRENCY_LIMIT = 6;
-const PORTAL_TIMEOUT_MS = 180_000;
+const PORTAL_CONCURRENCY_LIMIT = 8;
+const PORTAL_TIMEOUT_MS = 60_000;
+const RUN_TIMEOUT_MS = 240_000;
 const DETAIL_ENRICHMENT_LIMIT = 20;
 const PORTAL_FRESH_CACHE_WINDOW_MS = 20 * 60 * 1000;
 const MATCH_WRITE_BATCH_SIZE = 25;
@@ -576,10 +577,35 @@ export async function executeJobSearchRun({
       );
     }
 
+    const runDeadlineAt = startedAt.getTime() + RUN_TIMEOUT_MS;
+
     await runWithConcurrency(
       searchRun.portalRuns,
       PORTAL_CONCURRENCY_LIMIT,
       async (portalRun) => {
+        const remainingRunMs = runDeadlineAt - Date.now();
+
+        if (remainingRunMs <= 0) {
+          await prisma.jobSearchPortalRun.update({
+            where: {
+              searchRunId_portalId: {
+                searchRunId,
+                portalId: portalRun.portalId,
+              },
+            },
+            data: {
+              status: PortalSearchRunStatus.TIMED_OUT,
+              completedAt: new Date(),
+              errorCode: 'RUN_TIMEOUT',
+              errorMessage:
+                'The job search reached its overall time limit before this portal could finish.',
+            },
+          });
+          return;
+        }
+
+        const effectiveTimeoutMs = Math.min(PORTAL_TIMEOUT_MS, remainingRunMs);
+
         await prisma.jobSearchPortalRun.update({
           where: {
             searchRunId_portalId: {
@@ -600,9 +626,25 @@ export async function executeJobSearchRun({
         });
 
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), PORTAL_TIMEOUT_MS);
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => {
+            controller.abort();
+            reject(
+              new ProviderAdapterError({
+                code: 'REQUEST_ABORTED',
+                message: 'The portal search timed out.',
+                retryable: true,
+              }),
+            );
+          }, effectiveTimeoutMs);
+        });
 
         try {
+          await Promise.race([
+            timeoutPromise,
+            (async () => {
           const provider = portalRun.portal.provider ?? PortalProvider.STRUCTURED_WEB;
           const providerKey =
             portalRun.portal.provider && portalRun.portal.providerKey?.trim()
@@ -718,6 +760,10 @@ export async function executeJobSearchRun({
                 select: jobForMatchingSelect,
               });
             } catch (error) {
+              if (controller.signal.aborted) {
+                throw error;
+              }
+
               const isNonRetryableConfigError =
                 error instanceof ProviderAdapterError &&
                 (error.code === 'INVALID_CONFIGURATION' ||
@@ -800,6 +846,8 @@ export async function executeJobSearchRun({
                 : null,
             },
           });
+            })(),
+          ]);
         } catch (error) {
           console.error(
             `Job search portal execution failed for ${portalRun.portalId}:`,
@@ -823,7 +871,9 @@ export async function executeJobSearchRun({
             },
           });
         } finally {
-          clearTimeout(timeout);
+          if (timeoutId !== undefined) {
+            clearTimeout(timeoutId);
+          }
         }
       },
     );

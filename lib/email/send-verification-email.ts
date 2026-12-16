@@ -12,10 +12,11 @@ export async function sendVerificationEmail(
   url: string,
 ): Promise<void> {
   const html = renderEmailLayout({
-    previewText: 'Verify your email address to activate your AI Powered Job Search workspace.',
+    previewText:
+      'Verify your email address to activate your AI Powered Job Search workspace (link expires in 1 hour).',
     eyebrow: 'Email verification',
     title: 'Verify your email address',
-    subtitle: 'One quick step to activate your job search workspace.',
+    subtitle: 'This verification link is valid for one hour.',
     bodyHtml: `
       <p style="margin: 0; font-size: 15px; line-height: 23px; color: #333333;">
         Confirm your email address to save your preferred career portals, configure job preferences, and receive job match digests.
@@ -33,6 +34,8 @@ export async function sendVerificationEmail(
     text: [
       'Open this link to verify your email:',
       url,
+      '',
+      'This link expires after one hour.',
       '',
       "If you didn't sign up, you can ignore this email.",
     ].join('\n'),

@@ -1,6 +1,13 @@
+import {
+  JobSearchRunStatus,
+  PortalSearchRunStatus,
+} from '@/app/generated/prisma/enums';
 import type { Prisma } from '@/app/generated/prisma/client';
 import type { JobSearchProgressResponse } from '@/features/job-search/types';
 import { prisma } from '@/lib/db/prisma';
+
+const STALE_RUN_TIMEOUT_MS = 310_000;
+const STALE_PORTAL_INACTIVITY_MS = 90_000;
 
 type GetJobSearchProgressInput = {
   userId: string;
@@ -117,6 +124,82 @@ export async function getJobSearchProgress({
 
   if (!searchRun) {
     return null;
+  }
+
+  if (searchRun.status === JobSearchRunStatus.RUNNING) {
+    const now = Date.now();
+    const runStartedAtMs = (searchRun.startedAt ?? searchRun.createdAt).getTime();
+    const lastPortalActivityMs = searchRun.portalRuns.reduce((latest, portal) => {
+      const startedMs = portal.startedAt?.getTime() ?? 0;
+      const completedMs = portal.completedAt?.getTime() ?? 0;
+      return Math.max(latest, startedMs, completedMs);
+    }, runStartedAtMs);
+
+    const isStaleRun =
+      now - runStartedAtMs > STALE_RUN_TIMEOUT_MS ||
+      (searchRun.portalRuns.some(
+        (portal) =>
+          portal.status === PortalSearchRunStatus.RUNNING ||
+          portal.status === PortalSearchRunStatus.PENDING,
+      ) &&
+        now - lastPortalActivityMs > STALE_PORTAL_INACTIVITY_MS);
+
+    if (isStaleRun) {
+      const completedAt = new Date(now);
+      const completedPortalCount = searchRun.portalRuns.filter(
+        (portal) =>
+          portal.status === PortalSearchRunStatus.COMPLETED ||
+          portal.status === PortalSearchRunStatus.CACHED,
+      ).length;
+      const terminalStatus =
+        completedPortalCount === 0
+          ? JobSearchRunStatus.FAILED
+          : JobSearchRunStatus.PARTIAL;
+
+      await prisma.$transaction([
+        prisma.jobSearchPortalRun.updateMany({
+          where: {
+            searchRunId: searchRun.id,
+            status: {
+              in: [
+                PortalSearchRunStatus.PENDING,
+                PortalSearchRunStatus.RUNNING,
+              ],
+            },
+          },
+          data: {
+            status: PortalSearchRunStatus.TIMED_OUT,
+            completedAt,
+            errorCode: 'REQUEST_ABORTED',
+            errorMessage: 'The portal search timed out.',
+          },
+        }),
+        prisma.jobSearchRun.update({
+          where: {
+            id: searchRun.id,
+          },
+          data: {
+            status: terminalStatus,
+            completedAt,
+          },
+        }),
+      ]);
+
+      searchRun.status = terminalStatus;
+      searchRun.completedAt = completedAt;
+
+      for (const portalRun of searchRun.portalRuns) {
+        if (
+          portalRun.status === PortalSearchRunStatus.PENDING ||
+          portalRun.status === PortalSearchRunStatus.RUNNING
+        ) {
+          portalRun.status = PortalSearchRunStatus.TIMED_OUT;
+          portalRun.completedAt = completedAt;
+          portalRun.errorCode = 'REQUEST_ABORTED';
+          portalRun.errorMessage = 'The portal search timed out.';
+        }
+      }
+    }
   }
 
   const allRunResults = await prisma.jobSearchResult.findMany({

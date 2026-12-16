@@ -7,7 +7,20 @@ import { AuthShell } from '@/components/auth/auth-shell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { getVerificationResendStatus } from '@/features/auth/actions';
 import { authClient } from '@/lib/auth/auth-client';
+
+function isEmailNotVerifiedError(error: {
+  code?: string;
+  status?: number;
+  message?: string;
+}) {
+  return (
+    error.code === 'EMAIL_NOT_VERIFIED' ||
+    (error.status === 403 &&
+      Boolean(error.message?.toLowerCase().includes('not verified')))
+  );
+}
 
 export default function SignInPage() {
   const [email, setEmail] = useState('');
@@ -15,25 +28,52 @@ export default function SignInPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const [unverifiedEmail, setUnverifiedEmail] = useState('');
+  const [canResendVerification, setCanResendVerification] = useState(false);
+  const [resendPending, setResendPending] = useState(false);
+  const [resendSuccess, setResendSuccess] = useState('');
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (pending) {
+    if (pending || resendPending) {
       return;
     }
 
+    const trimmedEmail = email.trim();
+
     setError('');
+    setUnverifiedEmail('');
+    setCanResendVerification(false);
+    setResendSuccess('');
     setPending(true);
 
     try {
       const result = await authClient.signIn.email({
-        email: email.trim(),
+        email: trimmedEmail,
         password,
       });
 
       if (result.error) {
         setError(result.error.message || 'Sign-in failed. Please try again.');
+
+        if (isEmailNotVerifiedError(result.error)) {
+          try {
+            const { canResend } =
+              await getVerificationResendStatus(trimmedEmail);
+
+            if (canResend) {
+              setUnverifiedEmail(trimmedEmail);
+              setCanResendVerification(true);
+            }
+          } catch (statusError) {
+            console.error(
+              'Could not check verification resend status:',
+              statusError,
+            );
+          }
+        }
+
         return;
       }
 
@@ -45,6 +85,43 @@ export default function SignInPage() {
       );
     } finally {
       setPending(false);
+    }
+  }
+
+  async function handleResendVerification() {
+    if (!unverifiedEmail || resendPending) {
+      return;
+    }
+
+    setResendPending(true);
+    setResendSuccess('');
+
+    try {
+      const result = await authClient.sendVerificationEmail({
+        email: unverifiedEmail,
+        callbackURL: '/sign-in',
+      });
+
+      if (result.error) {
+        setError(
+          result.error.message ||
+            'Could not resend verification email. Please try again.',
+        );
+        return;
+      }
+
+      setError('');
+      setCanResendVerification(false);
+      setResendSuccess(
+        `Verification email sent to ${unverifiedEmail}. Check your inbox — the link is valid for 1 hour.`,
+      );
+    } catch (resendError) {
+      console.error('Resend verification failed:', resendError);
+      setError(
+        'Could not resend verification email. Check your connection and try again.',
+      );
+    } finally {
+      setResendPending(false);
     }
   }
 
@@ -83,9 +160,16 @@ export default function SignInPage() {
             type="email"
             autoComplete="email"
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              if (unverifiedEmail || canResendVerification || resendSuccess) {
+                setUnverifiedEmail('');
+                setCanResendVerification(false);
+                setResendSuccess('');
+              }
+            }}
             placeholder="you@example.com"
-            disabled={pending}
+            disabled={pending || resendPending}
             className="h-11"
             required
           />
@@ -135,15 +219,51 @@ export default function SignInPage() {
         </div>
 
         {error && (
-          <p
+          <div
             role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-destructive"
+            className="space-y-2.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-destructive"
           >
-            {error}
+            <p>{error}</p>
+            {canResendVerification && unverifiedEmail && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-red-200/80 pt-2">
+                <span className="text-xs text-destructive/90">
+                  Your previous verification link has expired.
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={resendPending}
+                  onClick={handleResendVerification}
+                  className="h-8 border-red-300 bg-white text-xs font-semibold text-destructive hover:bg-red-50"
+                >
+                  {resendPending && (
+                    <LoaderCircle
+                      className="size-3.5 animate-spin"
+                      aria-hidden="true"
+                    />
+                  )}
+                  {resendPending ? 'Sending…' : 'Resend verification email'}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {resendSuccess && (
+          <p
+            role="status"
+            className="rounded-lg border border-gold/30 bg-gold/10 px-3 py-2.5 text-sm text-mustard"
+          >
+            {resendSuccess}
           </p>
         )}
 
-        <Button type="submit" disabled={pending} className="h-11 w-full">
+        <Button
+          type="submit"
+          disabled={pending || resendPending}
+          className="h-11 w-full"
+        >
           {pending && (
             <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
           )}
