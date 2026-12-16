@@ -984,7 +984,7 @@ async function crawlStructuredJobs({
     }
   }
 
-  if (jobs.size === 0 && !signal.aborted) {
+  if (jobs.size === 0 && maxJobPages > 4 && !signal.aborted) {
     const aiJobs = await extractJobsWithAiFallback({
       careerUrl: initialResponse.url,
       companyName,

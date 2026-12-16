@@ -10,6 +10,7 @@ import { discoverPortalAdapterWithAi } from '@/features/portals/server/discover-
 import { auth } from '@/lib/auth/auth';
 import { prisma } from '@/lib/db/prisma';
 import { detectJobProvider } from '@/lib/portals/detect-job-provider';
+import { isHostedAtsProviderKey } from '@/lib/portals/hosted-ats-registry';
 import { isSearchablePortalStatus } from '@/lib/portals/is-searchable-portal-status';
 import { normalizeCareerUrl } from '@/lib/portals/normalize-career-url';
 
@@ -53,7 +54,9 @@ async function resolvePrivatePortalConfiguration(
   if (detectedProvider) {
     return {
       ...detectedProvider,
-      status: PortalStatus.SUPPORTED,
+      status: isHostedAtsProviderKey(detectedProvider.providerKey)
+        ? PortalStatus.PARTIAL
+        : PortalStatus.SUPPORTED,
     };
   }
 

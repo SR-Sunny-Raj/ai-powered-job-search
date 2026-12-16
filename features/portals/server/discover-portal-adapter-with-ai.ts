@@ -28,7 +28,7 @@ const ATS_HINT_PATTERN =
   /greenhouse|lever|ashby|workday|myworkdayjobs|smartrecruiters|breezy|workable|recruitee|teamtailor|pinpoint|rippling|personio|bamboohr|dover|jazzhr|jobvite|manatal|comeet|eightfold|oraclecloud|careers|jobs|jobposting/i;
 
 const EMBEDDED_ATS_URL_PATTERN =
-  /https:\/\/(?:boards(?:-api)?\.greenhouse\.io|job-boards\.greenhouse\.io|jobs\.lever\.co|jobs\.ashbyhq\.com|apply\.workable\.com|jobs\.smartrecruiters\.com|jobs\.teamtailor\.com|[\w.-]+\.myworkdayjobs\.com|[\w.-]+\.breezy\.hr|[\w.-]+\.recruitee\.com|[\w.-]+\.pinpointhq\.com|ats\.rippling\.com|[\w.-]+\.bamboohr\.com|app\.dover\.com|[\w.-]+\.applytojob\.com|jobs\.jobvite\.com|[\w.-]+\.manatal\.com|www\.comeet\.com|[\w.-]+\.icims\.com|[\w.-]+\.successfactors\.(?:com|eu)|[\w.-]+\.taleo\.net)\/[^\s"'`<>)]+/gi;
+  /https:\/\/(?:boards(?:-api)?\.greenhouse\.io|job-boards\.greenhouse\.io|jobs\.lever\.co|jobs\.ashbyhq\.com|apply\.workable\.com|jobs\.smartrecruiters\.com|jobs\.teamtailor\.com|[\w.-]+\.myworkdayjobs\.com|[\w.-]+\.breezy\.hr|[\w.-]+\.recruitee\.com|[\w.-]+\.pinpointhq\.com|ats\.rippling\.com|[\w.-]+\.bamboohr\.com|app\.dover\.com|[\w.-]+\.applytojob\.com|jobs\.jobvite\.com|[\w.-]+\.manatal\.com|www\.comeet\.com|[\w.-]+\.icims\.com|[\w.-]+\.successfactors\.(?:com|eu)|[\w.-]+\.taleo\.net|[\w.-]+\.zohorecruit\.(?:com|in|eu)|[\w.-]+\.freshteam\.com|[\w.-]+\.darwinbox\.(?:in|com)|[\w.-]+\.keka\.com|jobs\.gem\.com|join\.com|[\w.-]+\.homerun\.co|[\w.-]+\.hire\.trakstar\.com|[\w.-]+\.brassring\.com|[\w.-]+\.jobadder\.com)\/[^\s"'`<>)]+/gi;
 
 const JOB_PATH_HINT_PATTERN = /\/(jobs?|careers?|openings?|positions?|roles?)\b/i;
 
@@ -253,6 +253,12 @@ function extractPageSignals(html: string, baseUrl: string) {
 
   const scriptSnippets: string[] = [];
   const embeddedAtsUrls = new Set<string>(collectEmbeddedAtsUrls(html));
+
+  for (const extractedUrl of urls) {
+    if (detectJobProvider(extractedUrl)) {
+      embeddedAtsUrls.add(extractedUrl);
+    }
+  }
 
   for (const script of root.querySelectorAll('script')) {
     const content = script.textContent?.trim() ?? '';

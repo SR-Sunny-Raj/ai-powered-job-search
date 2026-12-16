@@ -5,8 +5,14 @@ import {
   EmploymentType,
   PortalProvider,
 } from '@/app/generated/prisma/enums';
+import { fetchDarwinboxJobs } from '@/features/job-search/providers/darwinbox';
+import { fetchFreshteamJobs } from '@/features/job-search/providers/freshteam';
 import { htmlToPlainText } from '@/features/job-search/providers/html-to-plain-text';
+import { fetchIcimsJobs } from '@/features/job-search/providers/icims';
 import { structuredWebJobProvider } from '@/features/job-search/providers/structured-web';
+import { fetchSuccessFactorsJobs } from '@/features/job-search/providers/successfactors';
+import { fetchZohoRecruitJobs } from '@/features/job-search/providers/zohorecruit';
+import { isHostedAtsProviderKey } from '@/lib/portals/hosted-ats-registry';
 import {
   inferCountryCode,
   normalizeEmploymentType,
@@ -450,18 +456,53 @@ async function fetchCustomJobs(input: FetchProviderJobsInput) {
     return fetchCognizantJobs(input);
   }
 
-  if (
-    input.providerKey.startsWith('icims:') ||
-    input.providerKey.startsWith('successfactors:') ||
-    input.providerKey.startsWith('taleo:')
-  ) {
+  if (input.providerKey.startsWith('icims:')) {
+    const targetUrl = input.providerKey.slice('icims:'.length);
+    return fetchIcimsJobs({
+      targetUrl,
+      companyName: input.companyName,
+      signal: input.signal,
+    });
+  }
+
+  if (input.providerKey.startsWith('successfactors:')) {
+    const targetUrl = input.providerKey.slice('successfactors:'.length);
+    return fetchSuccessFactorsJobs({
+      targetUrl,
+      companyName: input.companyName,
+      signal: input.signal,
+    });
+  }
+
+  if (input.providerKey.startsWith('zohorecruit:')) {
+    return fetchZohoRecruitJobs({
+      targetUrl: input.providerKey.slice('zohorecruit:'.length),
+      companyName: input.companyName,
+      signal: input.signal,
+    });
+  }
+
+  if (input.providerKey.startsWith('freshteam:')) {
+    return fetchFreshteamJobs({
+      targetUrl: input.providerKey.slice('freshteam:'.length),
+      companyName: input.companyName,
+      signal: input.signal,
+    });
+  }
+
+  if (input.providerKey.startsWith('darwinbox:')) {
+    return fetchDarwinboxJobs({
+      targetUrl: input.providerKey.slice('darwinbox:'.length),
+      companyName: input.companyName,
+      signal: input.signal,
+    });
+  }
+
+  if (isHostedAtsProviderKey(input.providerKey)) {
     const targetUrl = input.providerKey.slice(input.providerKey.indexOf(':') + 1);
-    const resolvedUrl = input.providerKey.startsWith('icims:')
-      ? `${new URL(targetUrl).origin}/jobs/search?ss=1&in_iframe=1`
-      : targetUrl;
 
     return structuredWebJobProvider.fetchJobs({
-      providerKey: resolvedUrl,
+      providerKey: targetUrl,
       companyName: input.companyName,
       signal: input.signal,
     });

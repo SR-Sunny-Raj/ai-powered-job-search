@@ -1,4 +1,5 @@
 import { PortalProvider } from '@/app/generated/prisma/enums';
+import { matchHostedAtsPrefix } from '@/lib/portals/hosted-ats-registry';
 
 export type DetectedJobProvider = {
   canonicalUrl: string;
@@ -505,6 +506,72 @@ function detectTaleo(url: URL): DetectedJobProvider | null {
   };
 }
 
+function detectZohoRecruit(url: URL): DetectedJobProvider | null {
+  const host = url.hostname.toLocaleLowerCase();
+  if (
+    !host.endsWith('.zohorecruit.com') &&
+    !host.endsWith('.zohorecruit.in') &&
+    !host.endsWith('.zohorecruit.eu')
+  ) {
+    return null;
+  }
+
+  const canonicalUrl = `https://${url.hostname}${url.pathname}${url.search}`;
+
+  return {
+    canonicalUrl,
+    provider: PortalProvider.CUSTOM,
+    providerKey: `zohorecruit:${canonicalUrl}`,
+  };
+}
+
+function detectFreshteam(url: URL): DetectedJobProvider | null {
+  if (!url.hostname.toLocaleLowerCase().endsWith('.freshteam.com')) {
+    return null;
+  }
+
+  const canonicalUrl = `https://${url.hostname}/jobs`;
+
+  return {
+    canonicalUrl,
+    provider: PortalProvider.CUSTOM,
+    providerKey: `freshteam:${canonicalUrl}`,
+  };
+}
+
+function detectDarwinbox(url: URL): DetectedJobProvider | null {
+  const host = url.hostname.toLocaleLowerCase();
+  if (
+    !host.endsWith('.darwinbox.in') &&
+    !host.endsWith('.darwinbox.com')
+  ) {
+    return null;
+  }
+
+  const canonicalUrl = `https://${url.hostname}${url.pathname}${url.search}`;
+
+  return {
+    canonicalUrl,
+    provider: PortalProvider.CUSTOM,
+    providerKey: `darwinbox:${canonicalUrl}`,
+  };
+}
+
+function detectAdditionalHostedAts(url: URL): DetectedJobProvider | null {
+  const prefix = matchHostedAtsPrefix(url);
+  if (!prefix) {
+    return null;
+  }
+
+  const canonicalUrl = `https://${url.hostname}${url.pathname}${url.search}`;
+
+  return {
+    canonicalUrl,
+    provider: PortalProvider.CUSTOM,
+    providerKey: `${prefix}:${canonicalUrl}`,
+  };
+}
+
 export function detectJobProvider(
   canonicalUrl: string,
 ): DetectedJobProvider | null {
@@ -534,6 +601,10 @@ export function detectJobProvider(
     detectIcims(url) ??
     detectSuccessFactors(url) ??
     detectTaleo(url) ??
+    detectZohoRecruit(url) ??
+    detectFreshteam(url) ??
+    detectDarwinbox(url) ??
+    detectAdditionalHostedAts(url) ??
     detectKnownCustomFeed(url)
   );
 }
