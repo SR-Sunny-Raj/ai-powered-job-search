@@ -29,7 +29,7 @@ import {
 import { prisma } from '@/lib/db/prisma';
 
 const PORTAL_CONCURRENCY_LIMIT = 8;
-const PORTAL_TIMEOUT_MS = 60_000;
+const PORTAL_TIMEOUT_MS = 180_000;
 const RUN_TIMEOUT_MS = 240_000;
 const DETAIL_ENRICHMENT_LIMIT = 20;
 const PORTAL_FRESH_CACHE_WINDOW_MS = 20 * 60 * 1000;

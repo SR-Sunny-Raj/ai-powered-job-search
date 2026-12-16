@@ -7,7 +7,7 @@ import type { JobSearchProgressResponse } from '@/features/job-search/types';
 import { prisma } from '@/lib/db/prisma';
 
 const STALE_RUN_TIMEOUT_MS = 310_000;
-const STALE_PORTAL_INACTIVITY_MS = 90_000;
+const STALE_PORTAL_INACTIVITY_MS = 210_000;
 
 type GetJobSearchProgressInput = {
   userId: string;
