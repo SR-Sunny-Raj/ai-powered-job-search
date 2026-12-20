@@ -137,10 +137,15 @@
     height: 100dvh;
     max-height: 100dvh;
     min-height: 0;
-    overflow-y: scroll;
-    scrollbar-width: thin;
+    overflow-y: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
     padding-top: 1.5rem;
     padding-bottom: 1.5rem;
+  }
+
+  .auth-right-panel::-webkit-scrollbar {
+    display: none;
   }
 
   .auth-right-panel > div {
