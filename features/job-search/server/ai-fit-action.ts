@@ -105,6 +105,41 @@ function buildHeuristicFitAnalysis({
   };
 }
 
+const FIT_CACHE_TTL_MS = 15 * 60 * 1000;
+const FIT_CACHE_MAX_SIZE = 200;
+const fitAnalysisCache = new Map<
+  string,
+  { expiresAt: number; result: Extract<JobFitAnalysisResult, { ok: true }> }
+>();
+
+function getCachedFitAnalysis(cacheKey: string) {
+  const entry = fitAnalysisCache.get(cacheKey);
+  if (!entry) {
+    return null;
+  }
+  if (entry.expiresAt <= Date.now()) {
+    fitAnalysisCache.delete(cacheKey);
+    return null;
+  }
+  return entry.result;
+}
+
+function setCachedFitAnalysis(
+  cacheKey: string,
+  result: Extract<JobFitAnalysisResult, { ok: true }>,
+) {
+  if (fitAnalysisCache.size >= FIT_CACHE_MAX_SIZE) {
+    const oldestKey = fitAnalysisCache.keys().next().value;
+    if (oldestKey) {
+      fitAnalysisCache.delete(oldestKey);
+    }
+  }
+  fitAnalysisCache.set(cacheKey, {
+    expiresAt: Date.now() + FIT_CACHE_TTL_MS,
+    result,
+  });
+}
+
 export async function analyzeJobFit(
   jobId: string,
 ): Promise<JobFitAnalysisResult> {
@@ -125,6 +160,12 @@ export async function analyzeJobFit(
       ok: false,
       message: 'Invalid job ID.',
     };
+  }
+
+  const cacheKey = `${session.user.id}:${normalizedJobId}`;
+  const cached = getCachedFitAnalysis(cacheKey);
+  if (cached) {
+    return cached;
   }
 
   const [job, preference] = await Promise.all([
@@ -167,6 +208,9 @@ export async function analyzeJobFit(
     strengths?: unknown;
     gaps?: unknown;
   }>({
+    preferGroq: true,
+    timeoutMs: 8_000,
+    skipModelDiscovery: true,
     systemPrompt:
       'You are a concise career-fit assistant. Compare a candidate job preference profile against a job posting and return JSON with keys: summary (1-2 crisp sentences), strengths (array of up to 3 short bullet strings), gaps (array of up to 3 short bullet strings).',
     userPrompt: JSON.stringify({
@@ -180,7 +224,7 @@ export async function analyzeJobFit(
         minExperienceYears: job.minExperienceYears,
         maxExperienceYears: job.maxExperienceYears,
         skills: job.skills,
-        descriptionExcerpt: (job.descriptionText ?? '').slice(0, 4_000),
+        descriptionExcerpt: (job.descriptionText ?? '').slice(0, 2_000),
       },
     }),
   });
@@ -190,13 +234,15 @@ export async function analyzeJobFit(
     typeof aiResult.data.summary === 'string' &&
     aiResult.data.summary.trim()
   ) {
-    return {
+    const result: Extract<JobFitAnalysisResult, { ok: true }> = {
       ok: true,
       summary: aiResult.data.summary.trim(),
       strengths: normalizeBulletList(aiResult.data.strengths, 3),
       gaps: normalizeBulletList(aiResult.data.gaps, 3),
       source: 'ai',
     };
+    setCachedFitAnalysis(cacheKey, result);
+    return result;
   }
 
   const fallback = buildHeuristicFitAnalysis({

@@ -17,8 +17,9 @@ import { prisma } from '@/lib/db/prisma';
 import { sendJobMatchDigestEmail } from '@/lib/email/send-job-match-digest-email';
 import { SEARCHABLE_PORTAL_STATUSES } from '@/lib/portals/is-searchable-portal-status';
 
-const PORTAL_CONCURRENCY_LIMIT = 4;
-const PROVIDER_TIMEOUT_MS = 180_000;
+const PORTAL_CONCURRENCY_LIMIT = 8;
+const PROVIDER_TIMEOUT_MS = 45_000;
+const RUN_DEADLINE_MS = 220_000;
 const MATCH_WRITE_BATCH_SIZE = 25;
 const EMAIL_MATCH_LIMIT = 20;
 const WEEKLY_DIGEST_INTERVAL_MS = 6.5 * 24 * 60 * 60 * 1000;
@@ -453,6 +454,13 @@ export async function runBackgroundJobDiscovery({
     failures: [],
   };
   const matchedUserIds = new Set<string>();
+  const runDeadlineAt = Date.now() + RUN_DEADLINE_MS;
+
+  for (const portal of eligiblePortals) {
+    for (const follow of portal.follows) {
+      matchedUserIds.add(follow.user.id);
+    }
+  }
 
   await runWithConcurrency(
     eligiblePortals,
@@ -468,14 +476,32 @@ export async function runBackgroundJobDiscovery({
         return;
       }
 
+      const remainingRunMs = runDeadlineAt - Date.now();
+      if (remainingRunMs <= 0) {
+        result.failedPortalCount += 1;
+        result.failures.push({
+          portalId: portal.id,
+          portalName,
+          message: 'Skipped after overall cron time budget was reached.',
+        });
+        return;
+      }
+
+      const effectiveTimeoutMs = Math.min(PROVIDER_TIMEOUT_MS, remainingRunMs);
       const controller = new AbortController();
-      const timeout = setTimeout(
-        () => controller.abort(),
-        PROVIDER_TIMEOUT_MS,
-      );
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => {
+          controller.abort();
+          reject(new Error(`Portal discovery timed out after ${effectiveTimeoutMs}ms.`));
+        }, effectiveTimeoutMs);
+      });
 
       try {
-        const adapter = getJobProviderAdapter(portal.provider);
+        await Promise.race([
+          timeoutPromise,
+          (async () => {
+        const adapter = getJobProviderAdapter(portal.provider!);
         const { result: providerResult } = await fetchProviderJobsWithFallback(
           adapter,
           {
@@ -544,6 +570,8 @@ export async function runBackgroundJobDiscovery({
 
         result.discoveredPortalCount += 1;
         result.fetchedJobCount += providerResult.jobs.length;
+          })(),
+        ]);
       } catch (error) {
         console.error(
           `Background discovery failed for portal ${portal.id}:`,
@@ -559,7 +587,9 @@ export async function runBackgroundJobDiscovery({
               : 'Unexpected background discovery error.',
         });
       } finally {
-        clearTimeout(timeout);
+        if (timeoutId !== undefined) {
+          clearTimeout(timeoutId);
+        }
       }
     },
   );

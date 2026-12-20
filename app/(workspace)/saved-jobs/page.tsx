@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Suspense } from 'react';
 import {
   Bookmark,
   BriefcaseBusiness,
@@ -54,7 +55,19 @@ export default async function SavedJobsPage() {
       {viewer.kind === 'guest' ? (
         <GuestSavedJobs />
       ) : (
-        <SavedJobsContent userId={viewer.user.id} />
+        <Suspense
+          fallback={
+            <div
+              aria-label="Loading saved jobs"
+              className="space-y-4"
+            >
+              <div className="h-32 animate-pulse rounded-2xl bg-muted" />
+              <div className="h-32 animate-pulse rounded-2xl bg-muted" />
+            </div>
+          }
+        >
+          <SavedJobsContent userId={viewer.user.id} />
+        </Suspense>
       )}
     </div>
   );

@@ -10,6 +10,9 @@ type GenerateAiJsonInput = {
   userPrompt: string;
   file?: AiInlineFile;
   models?: string[];
+  timeoutMs?: number;
+  skipModelDiscovery?: boolean;
+  preferGroq?: boolean;
   onError?: (message: string) => void;
 };
 
@@ -31,6 +34,7 @@ async function callGeminiJson<T>({
   systemPrompt,
   userPrompt,
   file,
+  timeoutMs = 45_000,
 }: GenerateAiJsonInput & { apiKey: string; model: string }): Promise<T | null> {
   const parts: Array<
     | { text: string }
@@ -63,7 +67,7 @@ async function callGeminiJson<T>({
             : {}),
         },
       }),
-      signal: AbortSignal.timeout(45_000),
+      signal: AbortSignal.timeout(timeoutMs),
     },
   );
 
@@ -100,6 +104,7 @@ async function callOpenAiCompatibleJson<T>({
   apiKey,
   systemPrompt,
   userPrompt,
+  timeoutMs = 25_000,
 }: GenerateAiJsonInput & {
   endpoint: string;
   model: string;
@@ -121,7 +126,7 @@ async function callOpenAiCompatibleJson<T>({
         { role: 'user', content: userPrompt },
       ],
     }),
-    signal: AbortSignal.timeout(25_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 
   if (!response.ok) {
@@ -190,9 +195,54 @@ async function discoverGeminiModel(apiKey: string): Promise<string | null> {
   );
 }
 
+async function tryGroq<T>(
+  input: GenerateAiJsonInput,
+): Promise<{ data: T; provider: 'groq' } | null> {
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  if (!groqKey) {
+    return null;
+  }
+
+  const configuredGroqModel = process.env.GROQ_MODEL?.trim();
+  const groqModels = Array.from(
+    new Set([
+      ...(configuredGroqModel ? [configuredGroqModel] : []),
+      'openai/gpt-oss-120b',
+      'qwen/qwen3.8-27b',
+      'openai/gpt-oss-20b',
+    ]),
+  );
+
+  for (const model of groqModels) {
+    try {
+      const data = await callOpenAiCompatibleJson<T>({
+        ...input,
+        endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+        model,
+        providerLabel: 'Groq',
+        apiKey: groqKey,
+      });
+      if (data) {
+        return { data, provider: 'groq' };
+      }
+    } catch (error) {
+      console.error(`Groq (${model}) structured generation failed:`, error);
+    }
+  }
+
+  return null;
+}
+
 export async function generateAiJson<T>(
   input: GenerateAiJsonInput,
 ): Promise<{ data: T; provider: 'gemini' | 'groq' | 'openai' } | null> {
+  if (input.preferGroq && !input.file) {
+    const groqResult = await tryGroq<T>(input);
+    if (groqResult) {
+      return groqResult;
+    }
+  }
+
   const configuredModel = process.env.GEMINI_MODEL?.trim();
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   let lastError: string | null = null;
@@ -230,55 +280,33 @@ export async function generateAiJson<T>(
       }
     }
 
-    try {
-      const discoveredModel = await discoverGeminiModel(geminiKey);
-      if (discoveredModel && !triedModels.has(discoveredModel)) {
-        const data = await callGeminiJson<T>({
-          ...input,
-          apiKey: geminiKey,
-          model: discoveredModel,
-        });
-        if (data) {
-          return { data, provider: 'gemini' };
+    if (!input.skipModelDiscovery) {
+      try {
+        const discoveredModel = await discoverGeminiModel(geminiKey);
+        if (discoveredModel && !triedModels.has(discoveredModel)) {
+          const data = await callGeminiJson<T>({
+            ...input,
+            apiKey: geminiKey,
+            model: discoveredModel,
+          });
+          if (data) {
+            return { data, provider: 'gemini' };
+          }
+          lastError = `Gemini (${discoveredModel}) returned empty output.`;
         }
-        lastError = `Gemini (${discoveredModel}) returned empty output.`;
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : String(error);
+        console.error('Gemini model discovery failed:', error);
       }
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : String(error);
-      console.error('Gemini model discovery failed:', error);
     }
   } else {
     lastError = 'GEMINI_API_KEY is not set in environment.';
   }
 
-  const groqKey = process.env.GROQ_API_KEY?.trim();
-  if (groqKey) {
-    const configuredGroqModel = process.env.GROQ_MODEL?.trim();
-    const groqModels = Array.from(
-      new Set([
-        ...(configuredGroqModel ? [configuredGroqModel] : []),
-        'openai/gpt-oss-120b',
-        'qwen/qwen3.8-27b',
-        'openai/gpt-oss-20b',
-      ]),
-    );
-
-    for (const model of groqModels) {
-      try {
-        const data = await callOpenAiCompatibleJson<T>({
-          ...input,
-          endpoint: 'https://api.groq.com/openai/v1/chat/completions',
-          model,
-          providerLabel: 'Groq',
-          apiKey: groqKey,
-        });
-        if (data) {
-          return { data, provider: 'groq' };
-        }
-      } catch (error) {
-        lastError = error instanceof Error ? error.message : String(error);
-        console.error(`Groq (${model}) structured generation failed:`, error);
-      }
+  if (!input.preferGroq || input.file) {
+    const groqResult = await tryGroq<T>(input);
+    if (groqResult) {
+      return groqResult;
     }
   }
 

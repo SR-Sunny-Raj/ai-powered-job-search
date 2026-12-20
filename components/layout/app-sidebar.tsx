@@ -152,6 +152,7 @@ export function AppSidebar({
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={true}
                 onClick={onNavigate}
                 title={collapsed ? item.title : undefined}
                 aria-label={collapsed ? item.title : undefined}
