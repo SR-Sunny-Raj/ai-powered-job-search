@@ -58,6 +58,10 @@
     scrollbar-gutter: stable;
   }
 
+  html:has(.auth-right-panel) {
+    scrollbar-gutter: auto;
+  }
+
   body {
     @apply min-w-0 bg-background text-foreground;
     overflow-wrap: anywhere;
