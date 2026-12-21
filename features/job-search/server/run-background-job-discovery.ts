@@ -206,6 +206,12 @@ async function sendPendingMatchEmails(userIds: Set<string>) {
         in: [...userIds],
       },
       emailVerified: true,
+      jobPreference: {
+        isNot: null,
+      },
+      portalFollows: {
+        some: {},
+      },
       jobMatches: {
         some: {
           emailedAt: null,
@@ -220,6 +226,25 @@ async function sendPendingMatchEmails(userIds: Set<string>) {
       id: true,
       name: true,
       email: true,
+      portalFollows: {
+        select: {
+          portalId: true,
+        },
+      },
+      jobPreference: {
+        select: {
+          jobTitles: true,
+          keywords: true,
+          skills: true,
+          countryCode: true,
+          cities: true,
+          workModes: true,
+          minExperienceYears: true,
+          maxExperienceYears: true,
+          employmentTypes: true,
+          seniorityLevels: true,
+        },
+      },
       mailingPreference: {
         select: {
           enabled: true,
@@ -245,16 +270,30 @@ async function sendPendingMatchEmails(userIds: Set<string>) {
             lastMatchedAt: 'desc',
           },
         ],
-        take: EMAIL_MATCH_LIMIT,
+        take: EMAIL_MATCH_LIMIT * 3,
         select: {
           jobId: true,
           matchScore: true,
           job: {
             select: {
+              id: true,
+              portalId: true,
+              sourceJobId: true,
               title: true,
               companyName: true,
+              department: true,
+              descriptionText: true,
               locationText: true,
+              countryCode: true,
+              cities: true,
+              workMode: true,
+              employmentType: true,
+              seniorityLevel: true,
+              minExperienceYears: true,
+              maxExperienceYears: true,
+              skills: true,
               applicationUrl: true,
+              publishedAt: true,
             },
           },
         },
@@ -272,7 +311,19 @@ async function sendPendingMatchEmails(userIds: Set<string>) {
     const mailingPreference =
       user.mailingPreference ?? DEFAULT_MAILING_PREFERENCES;
 
-    if (!mailingPreference.enabled) {
+    if (!mailingPreference.enabled || !user.jobPreference) {
+      continue;
+    }
+
+    const savedPreferences = toPreferenceSnapshot(user.jobPreference);
+    if (!hasConfiguredPreferences(savedPreferences)) {
+      continue;
+    }
+
+    const followedPortalIds = new Set(
+      user.portalFollows.map((follow) => follow.portalId),
+    );
+    if (followedPortalIds.size === 0) {
       continue;
     }
 
@@ -286,7 +337,26 @@ async function sendPendingMatchEmails(userIds: Set<string>) {
     }
 
     const eligibleMatches = user.jobMatches
-      .filter((match) => match.matchScore >= mailingPreference.minMatchScore)
+      .filter((match) => followedPortalIds.has(match.job.portalId))
+      .flatMap((match) => {
+        const evaluated = matchJobToPreferences(match.job, savedPreferences);
+        if (
+          !evaluated.matches ||
+          evaluated.score < mailingPreference.minMatchScore
+        ) {
+          return [];
+        }
+
+        return [
+          {
+            jobId: match.jobId,
+            matchScore: evaluated.score,
+            matchReasons: evaluated.reasons,
+            job: match.job,
+          },
+        ];
+      })
+      .sort((first, second) => second.matchScore - first.matchScore)
       .slice(0, mailingPreference.maxJobsPerDigest);
 
     if (eligibleMatches.length === 0) {
@@ -318,18 +388,21 @@ async function sendPendingMatchEmails(userIds: Set<string>) {
       const sentAt = new Date();
 
       await prisma.$transaction([
-        prisma.userJobMatch.updateMany({
-          where: {
-            userId: user.id,
-            jobId: {
-              in: eligibleMatches.map((match) => match.jobId),
+        ...eligibleMatches.map((match) =>
+          prisma.userJobMatch.update({
+            where: {
+              userId_jobId: {
+                userId: user.id,
+                jobId: match.jobId,
+              },
             },
-            emailedAt: null,
-          },
-          data: {
-            emailedAt: sentAt,
-          },
-        }),
+            data: {
+              matchScore: match.matchScore,
+              matchReasons: match.matchReasons,
+              emailedAt: sentAt,
+            },
+          }),
+        ),
         prisma.mailingPreference.upsert({
           where: {
             userId: user.id,
